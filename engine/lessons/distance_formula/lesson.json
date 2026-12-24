@@ -1,0 +1,37 @@
+{
+  "id": "distance_formula",
+  "topic": "The distance between two points",
+  "subject": "coordinate_geometry",
+  "prerequisites": ["plotting points", "Pythagoras' theorem"],
+  "scenes": [{
+    "id": "walk_the_grid",
+    "title": "How far apart are two points?",
+    "goal": "See the distance formula as Pythagoras' theorem on a grid.",
+    "objects": [
+      {"name": "axes", "description": "x from 0 to 6, y from 0 to 5, equal scales"},
+      {"name": "point_a", "description": "A at (1, 1)"},
+      {"name": "point_b", "description": "B at (5, 4)"},
+      {"name": "direct", "description": "The straight line from A to B"},
+      {"name": "run", "description": "Horizontal step from A, 4 units"},
+      {"name": "rise", "description": "Vertical step up to B, 3 units"},
+      {"name": "corner", "description": "Right angle where the steps meet"}
+    ],
+    "beats": [
+      {"id": "question", "narration": "Here are two points on a grid. How long is the straight line between them? You cannot count squares along a slant.", "shows": "A, B and the slanted line."},
+      {"id": "two_steps", "narration": "So walk it in two steps instead. Four units across, then three units up.", "shows": "The run and the rise, labelled 4 and 3."},
+      {"id": "pythagoras", "narration": "The two steps meet at a right angle, so Pythagoras applies. Four squared plus three squared is twenty five.", "shows": "The right angle and the sum."},
+      {"id": "answer", "narration": "Five squared is twenty five, so the distance is five.", "shows": "d = 5 on the slanted line."},
+      {"id": "formula", "narration": "Any two points work the same way. Square the change in x, square the change in y, add them, and take the root.", "shows": "The general formula."}
+    ],
+    "math": [
+      {"claim": "The distance from (1, 1) to (5, 4) is 5", "lhs": "sqrt((5 - 1)**2 + (4 - 1)**2)", "rhs": "5"},
+      {"claim": "The squares add to 25", "lhs": "4**2 + 3**2", "rhs": "25"}
+    ],
+    "measurements": [
+      {"name": "run_length", "beat": "two_steps", "expected": "5 - 1"},
+      {"name": "rise_length", "beat": "two_steps", "expected": "4 - 1"},
+      {"name": "corner_angle", "beat": "pythagoras", "expected": "90"},
+      {"name": "distance", "beat": "answer", "expected": "sqrt((5 - 1)**2 + (4 - 1)**2)"}
+    ]
+  }]
+}

@@ -1,0 +1,40 @@
+{
+  "id": "derivative_as_slope",
+  "topic": "What a derivative is",
+  "subject": "calculus",
+  "prerequisites": ["slope of a straight line", "graph of y = x squared"],
+  "scenes": [{
+    "id": "secant_to_tangent",
+    "title": "How steep is a curve at one point?",
+    "goal": "See the derivative as the slope that secant lines settle on.",
+    "objects": [
+      {"name": "axes", "description": "x from 0 to 3.5, y from 0 to 10"},
+      {"name": "curve", "description": "y = x squared"},
+      {"name": "point_p", "description": "Fixed point at x = 1"},
+      {"name": "point_q", "description": "Second point, at x = 1 + h"},
+      {"name": "secant", "description": "Line through P and Q"},
+      {"name": "tangent", "description": "Line touching the curve at P"}
+    ],
+    "beats": [
+      {"id": "question", "narration": "How steep is this curve at a single point? A straight line has one slope, but a curve keeps changing.", "shows": "The curve and the point P."},
+      {"id": "two_points", "narration": "Start with two points. The line through them rises eight while it runs two, so its slope is four.", "shows": "Q at x = 3, the secant, and the slope worked out."},
+      {"id": "slide_closer", "narration": "Now slide the second point closer. Call the gap h. The slope is always two plus h.", "shows": "Q slides towards P while h and the slope count down."},
+      {"id": "the_limit", "narration": "As h shrinks to zero, the slope settles on two. That limiting slope is the derivative at x equals one.", "shows": "The secant becomes the tangent at P."},
+      {"id": "any_x", "narration": "Nothing was special about one. At any x, the same steps give a slope of two x.", "shows": "The tangent slides along to x = 2, where the slope is 4."}
+    ],
+    "math": [
+      {"claim": "The first secant has slope 4", "lhs": "(3**2 - 1**2)/(3 - 1)", "rhs": "4"},
+      {"claim": "The secant slope is 2 + h", "lhs": "((1 + h)**2 - 1)/h", "rhs": "2 + h", "where": {"h": [0.01, 2]}},
+      {"claim": "The limit at x = 1 is 2", "lhs": "limit(((1 + h)**2 - 1)/h, h, 0)", "rhs": "2"},
+      {"claim": "The derivative of x squared is 2x", "lhs": "limit(((x + h)**2 - x**2)/h, h, 0)", "rhs": "2*x", "where": {"x": [-3, 3]}}
+    ],
+    "measurements": [
+      {"name": "secant_slope", "beat": "two_points", "expected": "4"},
+      {"name": "tangent_slope", "beat": "the_limit", "expected": "2"},
+      {"name": "slope_at_two", "beat": "any_x", "expected": "2*2"}
+    ],
+    "laws": [
+      {"name": "slope_times_run_is_rise", "statement": "The slope shown times h always equals the rise of the curve"}
+    ]
+  }]
+}

@@ -1,42 +1,42 @@
-import React from "react";
-import { useEffect } from "react";
-import { useState } from "react";
+import { useState } from 'react'
+import { createLesson } from '../api'
 
-function Question() {
-  const [question, setquestion] = useState("");
-  function logwhtentered() {
-    console.log("still in froneted", question);
+export default function Question({ onCreated }) {
+  const [topic, setTopic] = useState('')
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState('')
+
+  async function send(event) {
+    event.preventDefault()
+    setSending(true)
+    setError('')
+    try {
+      onCreated((await createLesson(topic.trim())).id)
+    } catch (problem) {
+      setError(problem.message)
+      setSending(false)
+    }
   }
 
-  const handlesend = async () => {
-    logwhtentered();
-    try {
-      const resp = await fetch("http://localhost:3000/chat", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          message: question,
-        }),
-      });
-
-      const data = await resp.json();
-      console.log("Response from the backend:", data);
-    } catch (error) {
-      console.log(error);
-    }
-  };
   return (
-    <>
-      <input
-        type="text"
-        value={question}
-        onChange={(e) => setquestion(e.target.value)}
-      />
-      <button onClick={handlesend}>Click here</button>
-    </>
-  );
+    <form className="question" onSubmit={send}>
+      <label htmlFor="topic">Topic or question</label>
+      <div className="question-row">
+        <input
+          id="topic"
+          value={topic}
+          onChange={(event) => setTopic(event.target.value)}
+          placeholder="Why do perpendicular slopes multiply to −1?"
+          minLength={3}
+          maxLength={300}
+          required
+        />
+        <button className="primary" disabled={sending || topic.trim().length < 3}>
+          {sending ? 'Starting…' : 'Make lesson'}
+        </button>
+      </div>
+      <p className="hint">Best at calculus, trigonometry, coordinate geometry, rotational physics and kinematics.</p>
+      {error && <p className="error" role="alert">{error}</p>}
+    </form>
+  )
 }
-
-export default Question;

@@ -1,0 +1,98 @@
+"""The local web service behind the player. It listens on this computer only."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from .paths import ROOT
+from .studio import NotFound, Studio
+
+FRONTEND = ROOT.parent / "frontend" / "dist"
+
+
+class NewLesson(BaseModel):
+    topic: str = Field(min_length=3, max_length=300)
+
+
+class Confusion(BaseModel):
+    clip: str
+    at: float = Field(ge=0)
+    reason: Literal["too_fast", "missing_background", "want_example", "why"]
+    question: str = Field(default="", max_length=500)
+
+
+class Retry(BaseModel):
+    clip: str | None = None
+
+
+def public(state: dict) -> dict:
+    """The state without file paths, which the browser has no use for."""
+    clips = [{k: v for k, v in c.items() if k != "video"} | {"has_video": bool(c["video"])} for c in state["clips"]]
+    return {k: v for k, v in state.items() if k != "outline"} | {"clips": clips}
+
+
+def create_app(studio: Studio) -> FastAPI:
+    app = FastAPI(title="lessonkit")
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
+
+    @app.exception_handler(NotFound)
+    def _missing(_: Request, error: NotFound) -> JSONResponse:
+        return JSONResponse({"detail": str(error)}, status_code=404)
+
+    @app.get("/api/lessons")
+    def library() -> list[dict]:
+        return studio.library()
+
+    @app.post("/api/lessons", status_code=201)
+    def create(body: NewLesson) -> dict:
+        return public(studio.create(body.topic.strip()))
+
+    @app.get("/api/lessons/{lesson_id}")
+    def lesson(lesson_id: str) -> dict:
+        return public(studio.get(lesson_id))
+
+    @app.post("/api/lessons/{lesson_id}/explain", status_code=201)
+    def explain(lesson_id: str, body: Confusion) -> dict:
+        extra = studio.explain(lesson_id, body.clip, body.at, body.reason, body.question)
+        return {"clip": extra["id"], "lesson": public(studio.get(lesson_id))}
+
+    @app.post("/api/lessons/{lesson_id}/retry")
+    def retry(lesson_id: str, body: Retry) -> dict:
+        return public(studio.retry(lesson_id, body.clip))
+
+    @app.get("/media/{lesson_id}.mp4")
+    def whole_video(lesson_id: str) -> FileResponse:
+        return FileResponse(studio.whole_video(lesson_id), media_type="video/mp4", filename=f"{lesson_id}.mp4")
+
+    @app.get("/media/{lesson_id}/{clip_id}.mp4")
+    def video(lesson_id: str, clip_id: str) -> FileResponse:
+        path = studio.video(lesson_id, clip_id)
+        if not path.exists():
+            raise HTTPException(404, "the video file is missing")
+        return FileResponse(path, media_type="video/mp4")
+
+    @app.get("/media/{lesson_id}/{clip_id}.vtt")
+    def subtitles(lesson_id: str, clip_id: str) -> PlainTextResponse:
+        srt = studio.video(lesson_id, clip_id).with_suffix(".srt").read_text(encoding="utf-8")
+        times = [line.replace(",", ".") if " --> " in line else line for line in srt.splitlines()]
+        return PlainTextResponse("WEBVTT\n\n" + "\n".join(times), media_type="text/vtt")
+
+    if FRONTEND.exists():
+        app.mount("/", StaticFiles(directory=FRONTEND, html=True))
+    return app
+
+
+def serve(port: int = 8000) -> None:
+    import uvicorn
+
+    from .llm import connect
+
+    studio = Studio(connect())
+    studio.start()
+    uvicorn.run(create_app(studio), host="127.0.0.1", port=port, log_level="warning")

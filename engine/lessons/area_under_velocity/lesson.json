@@ -1,0 +1,39 @@
+{
+  "id": "area_under_velocity",
+  "topic": "Motion with constant acceleration",
+  "subject": "kinematics",
+  "prerequisites": ["speed", "reading a graph", "area of a triangle"],
+  "scenes": [{
+    "id": "area_is_distance",
+    "title": "Distance is the area under velocity",
+    "goal": "See why x = v0 t + (1/2) a t squared, from the shape of a velocity graph.",
+    "objects": [
+      {"name": "axes", "description": "Velocity against time, t from 0 to 5, v from 0 to 10"},
+      {"name": "velocity_line", "description": "v = 2 + 1.5 t"},
+      {"name": "road", "description": "Track marked from 0 to 20 metres"},
+      {"name": "car", "description": "Car whose position matches the area"},
+      {"name": "area", "description": "Shaded area under the line so far"},
+      {"name": "rectangle", "description": "The part of the area due to the starting speed"},
+      {"name": "triangle", "description": "The part of the area due to the acceleration"}
+    ],
+    "beats": [
+      {"id": "setup", "narration": "A car starts at two metres per second and gains one and a half more every second. Its velocity graph is a straight line.", "shows": "The graph, the road and the car."},
+      {"id": "drive", "narration": "Watch the graph and the car together. The shaded area grows exactly as fast as the car moves along the road.", "shows": "Four seconds pass; the area fills while the car drives."},
+      {"id": "split", "narration": "Now split that area. The rectangle is two by four, which is eight. The triangle on top is half of four times six, which is twelve.", "shows": "Rectangle and triangle in two colours."},
+      {"id": "symbols", "narration": "In symbols, the rectangle is the starting speed times t, and the triangle is half a t squared.", "shows": "The formula, coloured to match."},
+      {"id": "agree", "narration": "Eight plus twelve is twenty, and there is the car, at twenty metres.", "shows": "The total beside the car at 20."}
+    ],
+    "math": [
+      {"claim": "Integrating velocity gives the formula", "lhs": "integrate(u + a*t, t, 0, T)", "rhs": "u*T + a*T**2/2", "where": {"u": [0, 5], "a": [-3, 3], "T": [0, 6]}},
+      {"claim": "The car travels 20 m in 4 s", "lhs": "integrate(2 + 1.5*t, t, 0, 4)", "rhs": "20"},
+      {"claim": "The two parts add up", "lhs": "2*4 + 4*6/2", "rhs": "20"}
+    ],
+    "measurements": [
+      {"name": "acceleration", "beat": "setup", "expected": "1.5"},
+      {"name": "area_so_far", "beat": "drive", "expected": "integrate(2 + 1.5*t, t, 0, 4)"},
+      {"name": "car_position", "beat": "drive", "expected": "2*4 + 1.5*4**2/2"},
+      {"name": "rectangle_area", "beat": "split", "expected": "2*4"},
+      {"name": "triangle_area", "beat": "split", "expected": "1.5*4**2/2"}
+    ]
+  }]
+}

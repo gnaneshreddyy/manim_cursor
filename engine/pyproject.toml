@@ -1,0 +1,29 @@
+[project]
+name = "lessonkit"
+version = "0.1.0"
+description = "Turns a lesson plan into a checked Manim explainer scene"
+requires-python = ">=3.11"
+dependencies = [
+    "manim[typst]==0.22.1",
+    "sympy>=1.14",
+    "pydantic>=2.14",
+    "openai>=1.0",
+    "python-dotenv>=1.0",
+    "kokoro-onnx>=0.6.1",
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "httpx"]
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["lessonkit"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::SyntaxWarning", "ignore::DeprecationWarning"]
