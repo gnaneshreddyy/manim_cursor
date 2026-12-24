@@ -35,6 +35,7 @@ from manim import (  # noqa: E402
     MoveAlongPath,
     Polygon,
     Rectangle,
+    RegularPolygon,
     ReplacementTransform,
     RightAngle,
     Rotate,
@@ -89,7 +90,7 @@ __all__ = [
     # manim
     "UP", "DOWN", "LEFT", "RIGHT", "UL", "UR", "DL", "DR", "ORIGIN", "PI", "TAU", "DEGREES",
     "Angle", "Arc", "ArcBetweenPoints", "Arrow", "Circle", "DashedLine", "Dot", "Line", "Polygon",
-    "Rectangle", "RightAngle", "Square", "Triangle", "TracedPath", "VGroup", "VMobject",
+    "Rectangle", "RegularPolygon", "RightAngle", "Square", "Triangle", "TracedPath", "VGroup", "VMobject",
     "AnimationGroup", "Create", "FadeIn", "FadeOut", "GrowArrow", "Indicate", "LaggedStart",
     "MoveAlongPath", "ReplacementTransform", "Rotate", "Transform", "TransformFromCopy", "Write",
     "ValueTracker", "always_redraw", "linear", "smooth", "there_and_back", "rush_into", "rush_from",

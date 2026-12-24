@@ -32,7 +32,7 @@ MAX_REPLY_TOKENS = 24_000
 # Free models in order of their code-to-video ranking. Neon and Carbon rank higher but are paid only.
 GEMINI_MODELS = (
     "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-4-helium", "gemini-3.5-flash",
-    "gemini-3.6-flash",
+    "gemini-3.6-flash", "gemini-3-flash-preview",
 )  # fmt: skip
 GEMINI_REPLY_TOKENS = 60_000  # Its thinking counts towards this.
 LOCAL_PORT = 8089
@@ -90,7 +90,8 @@ class _Hosted:
             if chunk.choices:
                 text += chunk.choices[0].delta.content or ""
                 ending = chunk.choices[0].finish_reason or ending
-        if not text.strip() or ending == "length":
+        # Some replies stop halfway without saying so. An open code block gives those away.
+        if not text.strip() or ending in (None, "length") or text.count("```") % 2:
             raise NoModel(f"{self.model} sent an incomplete reply (ended by: {ending})")
         return text
 

@@ -111,6 +111,8 @@ Rules
 - Expressions use Python syntax with only: {", ".join(FUNCTIONS)}, {", ".join(CONSTANTS)}.
   Forms: diff(f, x), integrate(f, x, a, b), limit(f, x, a), at(f, x, value).
 - `where` gives a test range for each variable left in a claim. Avoid ranges that divide by zero.
+- A definition is not a claim to prove: with `torque` free, `force * distance` = `torque` is false. Put the
+  numbers of the scene in instead, such as lhs `10 * 0.3`, rhs `3`.
 - All ids and names are lower_snake_case.
 
 Reply with one JSON object only, matching this schema:

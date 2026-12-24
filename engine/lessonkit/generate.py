@@ -65,7 +65,9 @@ def _read_plan(text: str, language: str = "en") -> tuple[SceneSpec | None, list[
     foreign = [b.id for b in spec.beats if not written_in(b.narration, language)]
     if foreign:
         name = LANGUAGES[language].name
-        return None, [Issue("plan", "wrong_language", f"the narration must be in {name}: {', '.join(foreign)}")]
+        advice = f"Translate English words, or write them as {name} speakers do."
+        fault = f"the narration must be in {name}, in its own script. {advice} Beats at fault: {', '.join(foreign)}"
+        return None, [Issue("plan", "wrong_language", fault)]
     return spec, check_math(spec)[0]
 
 

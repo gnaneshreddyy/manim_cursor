@@ -11,6 +11,7 @@ import json
 import queue
 import re
 import secrets
+import sys
 import threading
 import time
 from pathlib import Path
@@ -23,11 +24,13 @@ from .documents import Shelf, choose, excerpt
 from .generate import block, explain_errors, make_scene, slug, with_repair
 from .issues import Issue
 from .join import join
-from .llm import Client
+from .llm import Client, NoModel
 from .paths import LESSONS, RUNS
 from .spec import Outline, SceneSpec, load_lesson
 
 URGENT, NORMAL = 0, 1
+# The web app looks for the first four words.
+BUSY = "The free AI models are not answering. Their daily limits have probably run out, so try again later."
 _ID = re.compile(r"^[a-z0-9_]{1,80}$")
 
 
@@ -157,7 +160,8 @@ class Studio:
             else:
                 self._make(lesson_id, clip_id)
         except Exception as error:  # A failed job is shown to the learner; it must not stop the queue.
-            note = f"{type(error).__name__}: {str(error)[:300]}"
+            print(f"{lesson_id} {clip_id or kind}: {type(error).__name__}: {error}", file=sys.stderr)
+            note = BUSY if isinstance(error, NoModel) else f"{type(error).__name__}: {str(error)[:300]}"
             with self._lock:
                 state = self._load(lesson_id)
                 if clip_id:

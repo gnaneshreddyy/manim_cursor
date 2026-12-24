@@ -5,6 +5,7 @@ from pydantic import ValidationError
 from lessonkit import check, mathcheck
 from lessonkit.cli import seconds_from
 from lessonkit.components import _spell_out, formula, words
+from lessonkit.languages import written_in
 from lessonkit.spec import SceneSpec
 from lessonkit.static_check import check_code
 
@@ -135,3 +136,24 @@ def test_unnamed_symbols_are_coloured_wherever_they_appear():
 def test_a_formula_part_can_be_named_before_or_after_the_colon():
     for text in ("{{ cos theta : c }} = frac(3, 5)", "{{c : cos theta}} = frac(3, 5)"):
         assert len(formula(text, colors={"c": "#58C4DD"}).select("c")) > 1
+
+
+def test_latex_symbol_names_are_understood():
+    right = len(formula("tau = r times F").family_members_with_points())
+    for latex in (r"\tau = r \times F", "\tau = r \times F"):  # The second holds tabs, a common slip.
+        assert len(formula(latex).family_members_with_points()) == right
+    assert len(words("$\tau$").family_members_with_points()) == 1
+    with pytest.raises(ValueError, match="LaTeX"):
+        formula(r"\frac{1}{2}")
+
+
+def test_words_in_other_languages_can_be_typeset():
+    assert formula("aceleración = 3").submobjects
+    joined, apart = words("क्ष").family_members_with_points(), words("क ष").family_members_with_points()
+    assert len(joined) <= len(apart)
+
+
+def test_hindi_must_be_written_in_its_own_script():
+    assert written_in("इस रेखा का ढलान 2 है, और x तीन है।", "hi")
+    assert not written_in("Is rekha ka dhalan 2 hai", "hi")
+    assert written_in("La pendiente es 2", "es")

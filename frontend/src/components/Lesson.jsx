@@ -160,14 +160,17 @@ function SceneButton({ scene, current, onWatch, onRetry }) {
     )
   }
   const failed = scene.status === 'failed'
+  const stopped = ranOut(scene) ? 'Waiting for free AI requests' : 'Could not be made'
   return (
     <span className="scene-note">
       {scene.title}
-      <small>{failed ? 'Could not be made' : scene.note || 'waiting'}</small>
+      <small>{failed ? stopped : scene.note || 'waiting'}</small>
       {failed && <button onClick={() => onRetry(scene.id)}>Try again</button>}
     </span>
   )
 }
+
+const ranOut = (clip) => clip.note?.startsWith('The free AI models')
 
 function Waiting({ lesson, onRetry }) {
   if (lesson.status === 'failed') {
@@ -188,7 +191,7 @@ function Waiting({ lesson, onRetry }) {
           <p className="hint">You can watch the first scene as soon as it is ready. You can leave this page and come back.</p>
         </>
       ) : (
-        <p>None of the scenes could be made. Use “Try again” above, or ask in a different way.</p>
+        <p>{lesson.clips.find(ranOut)?.note ?? 'None of the scenes could be made. Use “Try again” above, or ask in a different way.'}</p>
       )}
     </div>
   )

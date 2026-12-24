@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from lessonkit import generate, studio
 from lessonkit.check import Result
+from lessonkit.llm import NoModel
 from lessonkit.server import create_app
 from lessonkit.studio import Studio
 
@@ -185,3 +186,14 @@ def test_a_plan_in_the_wrong_language_is_sent_back(web):
     clip = web.get(f"/api/lessons/{lesson['id']}").json()["clips"][0]
     assert clip["status"] == "failed"
     assert "must be in Hindi" in web.model.requests[2][-1]["content"]
+
+
+def test_a_learner_is_told_when_the_free_limits_have_run_out(web, monkeypatch):
+    def refuse(*_):
+        raise NoModel("gemini: Error code 429")
+
+    monkeypatch.setattr(web.model, "complete", refuse)
+    lesson = web.post("/api/lessons", json={"topic": "Slope of a line"}).json()
+    web.studio.run_all()
+    note = web.get(f"/api/lessons/{lesson['id']}").json()["note"]
+    assert note.startswith("The free AI models") and "429" not in note
