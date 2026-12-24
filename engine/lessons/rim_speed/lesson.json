@@ -1,0 +1,36 @@
+{
+  "id": "rim_speed",
+  "topic": "Angular speed and linear speed",
+  "subject": "rotational_physics",
+  "prerequisites": ["speed is distance over time", "angles in radians"],
+  "scenes": [{
+    "id": "two_coins",
+    "title": "Why the rim moves faster",
+    "goal": "See that points on a spinning disc share one angular speed but not one speed.",
+    "objects": [
+      {"name": "disc", "description": "A turntable seen from above"},
+      {"name": "inner_coin", "description": "Coin at radius r"},
+      {"name": "outer_coin", "description": "Coin at radius 2r, on the same line"},
+      {"name": "inner_path", "description": "Arc the inner coin has travelled"},
+      {"name": "outer_path", "description": "Arc the outer coin has travelled"},
+      {"name": "inner_velocity", "description": "Arrow for the inner coin's velocity"},
+      {"name": "outer_velocity", "description": "Arrow for the outer coin's velocity, twice as long"}
+    ],
+    "beats": [
+      {"id": "setup", "narration": "Two coins sit on a turntable, along the same line. One is at the rim, twice as far from the centre as the other.", "shows": "The disc with both coins."},
+      {"id": "same_angle", "narration": "Let it turn. Both coins sweep the same angle in the same time, so they share one angular speed, omega.", "shows": "The disc turns by one radian and both coins leave a trail."},
+      {"id": "longer_path", "narration": "But look at the trails. The outer arc is twice as long, because arc length is radius times angle.", "shows": "Both arcs, with s = r theta."},
+      {"id": "speed", "narration": "A longer path in the same time means a higher speed. Divide by time, and speed is radius times omega.", "shows": "Velocity arrows at right angles to the radius, with v = r omega."},
+      {"id": "together", "narration": "So the rim coin always moves twice as fast, even though both go round together.", "shows": "The disc keeps turning with both arrows attached."}
+    ],
+    "math": [
+      {"claim": "Speed is r omega", "lhs": "diff(r*w*t, t)", "rhs": "r*w", "where": {"r": [0.1, 3], "w": [0.1, 5], "t": [0, 5]}},
+      {"claim": "Twice the radius gives twice the speed", "lhs": "(2*r*w)/(r*w)", "rhs": "2", "where": {"r": [0.1, 3], "w": [0.1, 5]}}
+    ],
+    "measurements": [
+      {"name": "path_ratio", "beat": "longer_path", "expected": "2"},
+      {"name": "velocity_ratio", "beat": "speed", "expected": "2"},
+      {"name": "velocity_angle", "beat": "speed", "expected": "90"}
+    ]
+  }]
+}

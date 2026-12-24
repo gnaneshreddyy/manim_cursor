@@ -1,0 +1,11 @@
+.venv/
+.tools/
+.python/
+.uv-cache/
+__pycache__/
+.pytest_cache/
+runs/
+media/
+.env
+*.egg-info/
+local/

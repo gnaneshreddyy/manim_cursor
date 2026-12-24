@@ -1,0 +1,35 @@
+{
+  "id": "sine_from_circle",
+  "topic": "What sine means on the unit circle",
+  "subject": "trigonometry",
+  "prerequisites": ["angles in degrees", "reading a graph"],
+  "scenes": [{
+    "id": "circle_to_wave",
+    "title": "Where the sine wave comes from",
+    "goal": "See sine as the height of a point walking round a circle.",
+    "objects": [
+      {"name": "circle", "description": "Circle of radius 1, on the left"},
+      {"name": "walker", "description": "The point on the circle at angle theta"},
+      {"name": "radius", "description": "Line from the centre to the walker"},
+      {"name": "height", "description": "Vertical line from the walker down to the axis"},
+      {"name": "wave_axes", "description": "Graph of height against angle, on the right"},
+      {"name": "wave", "description": "The sine curve traced as the angle grows"}
+    ],
+    "beats": [
+      {"id": "walker", "narration": "Take a circle of radius one, and a point that walks around it. The angle theta says how far it has turned.", "shows": "Circle, walker, radius and the angle theta."},
+      {"id": "height", "narration": "How high is the point above the centre line? That height has a name: the sine of theta.", "shows": "The height in green, labelled sin theta."},
+      {"id": "thirty", "narration": "Turn to thirty degrees, and the height is exactly one half.", "shows": "The walker at 30 degrees with sin 30 = 1/2."},
+      {"id": "unroll", "narration": "Now start from zero, let the angle grow, and write down the height at every moment. The circle unrolls into a wave.", "shows": "The walker makes one turn while the wave is drawn beside it."},
+      {"id": "repeat", "narration": "One full turn brings the point home, so the wave starts again. Sine repeats every two pi.", "shows": "One period marked under the wave."}
+    ],
+    "math": [
+      {"claim": "sin 30 degrees is one half", "lhs": "sin(pi/6)", "rhs": "1/2"},
+      {"claim": "Sine repeats every 2 pi", "lhs": "sin(t + 2*pi)", "rhs": "sin(t)", "where": {"t": [0, 6.28]}},
+      {"claim": "The walker stays on the circle of radius 1", "lhs": "sin(t)**2 + cos(t)**2", "rhs": "1", "where": {"t": [0, 6.28]}}
+    ],
+    "measurements": [
+      {"name": "height_at_thirty", "beat": "thirty", "expected": "sin(pi/6)"},
+      {"name": "period", "beat": "repeat", "expected": "2*pi"}
+    ]
+  }]
+}

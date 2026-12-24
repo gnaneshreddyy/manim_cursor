@@ -1,32 +1,79 @@
-# Video Cursor — Prompt → Explainer Video (WIP)
+# Video Cursor
 
-Video Cursor is a work-in-progress platform that takes a user’s learning prompt and turns it into a clear explainer video using AI + Manim.
+Ask a question about maths or physics and get a short narrated video that draws the answer. If you get lost,
+press **"I'm lost here"**: that exact moment gets its own extra scene, and then the lesson picks up where you
+left it.
 
-I am currently building a basic version with two core pipelines:
+![A scene from a generated lesson: a skater pulls their arms in, inertia falls and spin speed rises while momentum stays at 10](docs/lesson.png)
 
-### 1. Understanding Pipeline
-- The user gives a prompt describing what they want to learn.  
-- This is sent to an OpenAI model that deeply understands, expands, and structures the concept.  
-- The output is a detailed explanation of what needs to be taught.
+*From "Why does a spinning skater speed up when they pull their arms in?", made from that one question.*
 
-### 2. Manim Generation Pipeline
-- The structured explanation is then passed to another model I'm developing.  
-- This model generates Manim code to visually explain the concept.  
-- The generated script will later be rendered into an animation/video.
+## Why it is more than a prompt
 
----
+A model that writes animation code gets a lot wrong: false maths, overlapping text, drawings that do not match
+the numbers. Here nothing is shown until it has been checked.
 
-## Future Possibilities
-Things that can be added as the project grows:
+1. **Plan.** The question becomes 1 to 4 scenes. Each scene is a list of beats: one thing said, one thing shown.
+2. **Prove.** Every fact in the plan is checked with computer algebra.
+3. **Speak.** A voice records the narration, and the animation is timed to it.
+4. **Draw.** The model writes [Manim](https://www.manim.community/) code using a small, safe library.
+5. **Check.** The scene is rendered and inspected. Slopes, lengths, areas and angles are measured from the
+   drawing itself and compared with the maths. Linked numbers must agree on every frame. Text must be readable.
+6. **Repair.** Faults go back to the model, with the reason, until the scene passes.
 
-- **RAG-powered document explainers** (upload a PDF/PPT → get a video explanation)  
-- **Better visual styles**, alternative renderers  
-- **Narration and voice generation**  
-- **Improved prompt templates and learning modes**  
-- **Multi-language video output**
+Because every second of a video belongs to one beat, "I'm lost here" knows what was being said, what was on
+screen and what came before.
 
----
+![The extra scene made for a learner who asked why it is r squared and not just r](docs/looking-closer.png)
 
-## Current Focus
-Setting up a reliable base workflow from **prompt → understood explanation → Manim code**.
+*The extra scene for a learner who asked "Why is it r squared and not just r?"*
 
+## Run it
+
+You need Python 3.11 or newer and Node.js. It has been built and tested on Windows. LaTeX and FFmpeg are not needed.
+
+```powershell
+cd engine
+python -m venv .venv
+.venv\Scripts\python -m pip install -e ".[dev]"
+.venv\Scripts\python -m lessonkit setup voice
+copy .env.example .env
+```
+
+Put a free [Gemini key](https://aistudio.google.com/apikey) in `engine/.env`, then:
+
+```powershell
+npm --prefix ..\frontend install
+npm --prefix ..\frontend run build
+.venv\Scripts\python -m lessonkit render
+.venv\Scripts\python -m lessonkit serve
+```
+
+Open http://localhost:8000. The `render` step puts five sample lessons in the library, and works without a key.
+
+Everything runs on free models. The free limits allow a few new lessons a day. The first scene of a lesson takes
+about 4 minutes and a whole lesson about 20. See [engine/README.md](engine/README.md) for the models, the
+commands and how the checks work.
+
+## Where it stands
+
+- Works: typed question to full lesson, narration, "I'm lost here", download as one video.
+- Focus: calculus, trigonometry, coordinate geometry, rotational physics and kinematics, with one verified
+  sample lesson each.
+- Not measured yet: how often a new topic succeeds. The 30-topic benchmark is written but has not been run in full.
+- Known limit: the checks cannot tell whether an explanation is *clear*. A person still has to judge that.
+
+## What is where
+
+| Folder | What it is |
+|---|---|
+| [`engine/`](engine/README.md) | Planning, checking, rendering, voice and the web service |
+| `frontend/` | The web app (React) |
+| `backend/` | The first prototype, no longer used by the web app |
+
+## Next
+
+- Run the full benchmark and fix the most common faults
+- Compare paid models on the same benchmark
+- Upload a document and get a lesson about it
+- More languages
