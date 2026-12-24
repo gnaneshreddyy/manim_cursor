@@ -36,6 +36,7 @@ export default function Library() {
               <span className="library-note">
                 {states[lesson.status] ?? subjects[lesson.subject]}
                 {lesson.sample && ' · sample'}
+                {lesson.document && ` · from ${lesson.document.name}`}
               </span>
             </a>
           </li>

@@ -1,0 +1,7 @@
+# Install PyTorch first, with the command for your graphics card from https://pytorch.org/get-started
+torch>=2.6
+transformers>=5.0
+trl
+peft
+datasets
+accelerate

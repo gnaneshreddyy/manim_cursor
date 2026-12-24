@@ -152,6 +152,9 @@ class SceneIdea(_Strict):
     title: str = Field(max_length=60)
     goal: str
     example: str = Field(description="The concrete case, with its numbers, that the scene is built on.")
+    pages: list[int] = Field(
+        default_factory=list, description="Page numbers of the learner's document it teaches; empty without one."
+    )
 
 
 class Outline(_Strict):

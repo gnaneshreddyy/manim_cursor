@@ -36,7 +36,15 @@ PURPLE = "#B79CED"
 ORANGE = "#FFA45C"
 WHITE, GRAY, GREY = INK, MUTED, MUTED  # Names a scene may expect from Manim.
 
-_FONT = "New Computer Modern"
+# The maths fonts hold Devanagari letters but cannot join them, so those go to a font that can.
+_DEVANAGARI = ", ".join(
+    f'(name: "{name}", covers: regex("[\\u{{0900}}-\\u{{097F}}]"))'
+    for name in ("Nirmala UI", "Noto Sans Devanagari", "Mangal", "Kohinoor Devanagari")
+)
+_FONTS = (
+    f'#set text(font: ({_DEVANAGARI}, "New Computer Modern"))\n'
+    f'#show math.equation: set text(font: ({_DEVANAGARI}, "New Computer Modern Math"))'
+)
 
 
 def _quote(text: str) -> str:
@@ -54,7 +62,7 @@ def _typeset(make: Callable[[str], Typst], source: str) -> Typst:
         try:
             return make(source)
         except TypstError as error:
-            unknown = re.fullmatch(r"unknown variable: ([A-Za-z]+)", str(error).strip())
+            unknown = re.fullmatch(r"unknown variable: ([^\W\d_]+)", str(error).strip())
             fixed = _spell_out(source, unknown[1]) if unknown else source
             if fixed == source:
                 raise
@@ -73,7 +81,7 @@ def _spell_out(source: str, word: str) -> str:
         return " ".join(word) if product else f'"{word}"'
 
     quoted, label = r'"(?:[^"\\]|\\.)*"', r":\s*[\w-]+\s*\}\}"
-    return re.sub(rf"{quoted}|{label}|(?<![A-Za-z0-9.#])(?P<bare>{word})(?![A-Za-z0-9])", replace, source)
+    return re.sub(rf"{quoted}|{label}|(?<![^\W_])(?<![.#])(?P<bare>{word})(?![^\W_])", replace, source)
 
 
 def words(text: str, size: float = 32, color: str = INK) -> Typst:
@@ -86,9 +94,8 @@ def words(text: str, size: float = 32, color: str = INK) -> Typst:
         lines.append(
             "".join(f"${p}$" if i % 2 else (f"#{_quote(p)}" if p else "") for i, p in enumerate(parts))
         )
-    preamble = f'#set text(font: "{_FONT}")'
     mob = _typeset(
-        lambda source: Typst(source, font_size=size, color=color, typst_preamble=preamble), " \\ ".join(lines)
+        lambda source: Typst(source, font_size=size, color=color, typst_preamble=_FONTS), " \\ ".join(lines)
     )
     mob.source_text = text
     return mob
@@ -119,7 +126,7 @@ def formula(expression: str, size: float = 40, color: str = INK, colors: dict[st
             expression = re.sub(bare, mark, expression)
             if not names:
                 raise ValueError(f"cannot colour {label!r}: it is not in the formula {expression!r}")
-    mob = _typeset(lambda source: MathTypst(source, font_size=size, color=color), expression)
+    mob = _typeset(lambda source: MathTypst(source, font_size=size, color=color, typst_preamble=_FONTS), expression)
     mob.source_text = expression
     for label, names in parts.items():
         for name in names:

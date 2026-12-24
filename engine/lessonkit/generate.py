@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from . import prompts, voice
 from .check import Result, check_math, check_scene
 from .issues import Issue
+from .languages import LANGUAGES, written_in
 from .llm import Client
 from .spec import Lesson, SceneSpec
 
@@ -56,11 +57,15 @@ def explain_errors(error: ValidationError) -> list[Issue]:
     ]
 
 
-def _read_plan(text: str) -> tuple[SceneSpec | None, list[Issue]]:
+def _read_plan(text: str, language: str = "en") -> tuple[SceneSpec | None, list[Issue]]:
     try:
         spec = SceneSpec.model_validate_json(text)
     except ValidationError as error:
         return None, explain_errors(error)
+    foreign = [b.id for b in spec.beats if not written_in(b.narration, language)]
+    if foreign:
+        name = LANGUAGES[language].name
+        return None, [Issue("plan", "wrong_language", f"the narration must be in {name}: {', '.join(foreign)}")]
     return spec, check_math(spec)[0]
 
 
@@ -71,15 +76,19 @@ def make_scene(
     folder: Path,
     repairs: int = 4,
     progress: Progress = lambda _: None,
+    language: str = "en",
 ) -> Outcome:
     """Make one scene from a planning request (see prompts.planning and prompts.explaining)."""
     folder.mkdir(parents=True, exist_ok=True)
     outcome = Outcome(folder)
+    # Kept whole, so that a training example can be rebuilt exactly.
+    (folder / "request.json").write_text(json.dumps(request, ensure_ascii=False), encoding="utf-8")
 
     def record(stage: str, attempt: int, reply: str, issues: list[Issue]) -> None:
         entry = {
             "request": request[-1]["content"][-600:],
             "subject": subject,
+            "language": language,
             "model": client.model,
             "stage": stage,
             "attempt": attempt,
@@ -94,7 +103,7 @@ def make_scene(
     for attempt in range(1, repairs + 2):
         progress("planning the scene" if attempt == 1 else f"fixing the plan (try {attempt})")
         reply = block(client.complete(messages, SceneSpec.model_json_schema()))
-        spec, issues = _read_plan(reply)
+        spec, issues = _read_plan(reply, language)
         outcome.plan_attempts = attempt
         record("plan", attempt, reply, issues)
         if spec and not issues:
@@ -105,8 +114,8 @@ def make_scene(
         return outcome
 
     progress("recording the voice")
-    speech = voice.narrate(outcome.spec)
-    request = prompts.coding(outcome.spec, subject, speech)
+    speech = voice.narrate(outcome.spec, language)
+    request = prompts.coding(outcome.spec, subject, speech, language)
     messages = request
     for attempt in range(1, repairs + 2):
         progress("writing the animation" if attempt == 1 else f"fixing the animation (try {attempt})")
@@ -135,9 +144,9 @@ def with_repair(request: Messages, reply: str, issues: list[Issue]) -> Messages:
     ]
 
 
-def generate(topic: str, subject: str, client: Client, folder: Path, repairs: int = 4) -> Outcome:
+def generate(topic: str, subject: str, client: Client, folder: Path, repairs: int = 4, language: str = "en") -> Outcome:
     """One topic, one scene, saved in the same form as the lessons folder."""
-    outcome = make_scene(prompts.planning(topic, subject), subject, client, folder, repairs)
+    outcome = make_scene(prompts.planning(topic, subject, language=language), subject, client, folder, repairs, language=language)
     if outcome.passed:
         lesson = Lesson(id=slug(topic), topic=topic, subject=subject, scenes=[outcome.spec])
         (folder / "lesson.json").write_text(lesson.model_dump_json(indent=2), encoding="utf-8")

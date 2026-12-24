@@ -118,9 +118,9 @@ def _asked_to_wait(error: Exception) -> float:
 class _Local:
     """Runs llama.cpp's server on this machine, started on first use and stopped at exit."""
 
-    model = "local/Qwen3.5-9B-Q4_K_M"
-
-    def __init__(self) -> None:
+    def __init__(self, model_file: Path | None = None, lora_file: Path | None = None) -> None:
+        self._file, self._lora = model_file or assets.LOCAL_MODEL.path, lora_file
+        self.model = f"local/{self._file.stem}" + (f"+{lora_file.stem}" if lora_file else "")
         self._lock = threading.Lock()
         self._server: subprocess.Popen | None = None
         self._api: Any = None
@@ -134,14 +134,15 @@ class _Local:
         if self._answers():  # One is already running, so share it instead of loading a second copy.
             return
         program = next(assets.RUNNER_FOLDER.rglob("llama-server.exe"), None)
-        if program is None or not assets.ready("local-model"):
+        if program is None or not self._file.exists():
             raise NoModel("the local model is not installed; run: python -m lessonkit setup local-model")
         log = (assets.LOCAL / "server.log").open("w", encoding="utf-8")
         self._server = subprocess.Popen(
             [
-                str(program), "--model", str(assets.LOCAL_MODEL.path), "--host", "127.0.0.1",
+                str(program), "--model", str(self._file), "--alias", self.model, "--host", "127.0.0.1",
                 "--port", str(LOCAL_PORT), "--ctx-size", str(LOCAL_CONTEXT), "--parallel", "1", "--jinja",
                 "--fit-target", str(SPARE_GRAPHICS_MB),
+                *(["--lora", str(self._lora)] if self._lora else []),
             ],
             stdout=log,
             stderr=log,
@@ -159,7 +160,7 @@ class _Local:
 
     def _answers(self) -> bool:
         try:
-            return any(assets.LOCAL_MODEL.path.name in m.id for m in self._api.models.list().data)
+            return any(self.model == m.id for m in self._api.models.list().data)
         except Exception:
             return False
 
@@ -265,7 +266,8 @@ class FreeChain:
         raise NoModel("No model could answer. " + "; ".join(problems))
 
 
-def connect() -> FreeChain:
+def connect(only: str = "") -> FreeChain:
+    """The free models in order. `only` keeps those whose name starts with it, such as "local"."""
     from dotenv import load_dotenv
 
     load_dotenv(Path(__file__).resolve().parent.parent / ".env")
@@ -283,5 +285,9 @@ def connect() -> FreeChain:
         base = "https://openrouter.ai/api/v1"
         model = env("OPENROUTER_MODEL") or "z-ai/glm-5.3:free"
         clients.append(_Hosted(model, base, env("OPENROUTER_API_KEY"), max_tokens=MAX_REPLY_TOKENS))
-    clients.append(_Local())
+    files = [Path(env(name)) if env(name) else None for name in ("LOCAL_MODEL_FILE", "LOCAL_LORA_FILE")]
+    clients.append(_Local(*files))
+    clients = [c for c in clients if c.model.startswith(only)]
+    if not clients:
+        raise NoModel(f"no model whose name starts with {only!r} is set up")
     return FreeChain(clients)

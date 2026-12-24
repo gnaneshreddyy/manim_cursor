@@ -4,12 +4,15 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .documents import MAX_BYTES, DocumentError
+from .languages import LANGUAGES
 from .paths import ROOT
 from .studio import NotFound, Studio
 
@@ -17,7 +20,16 @@ FRONTEND = ROOT.parent / "frontend" / "dist"
 
 
 class NewLesson(BaseModel):
-    topic: str = Field(min_length=3, max_length=300)
+    topic: str = Field(default="", max_length=300)
+    language: Literal[tuple(LANGUAGES)] = "en"
+    document: str | None = None
+    pages: str = Field(default="", max_length=100)
+
+    @model_validator(mode="after")
+    def _something_to_teach(self) -> NewLesson:
+        if len(self.topic.strip()) < 3 and not self.document:
+            raise ValueError("give a topic or a document")
+        return self
 
 
 class Confusion(BaseModel):
@@ -45,13 +57,33 @@ def create_app(studio: Studio) -> FastAPI:
     def _missing(_: Request, error: NotFound) -> JSONResponse:
         return JSONResponse({"detail": str(error)}, status_code=404)
 
+    @app.exception_handler(DocumentError)
+    def _unusable(_: Request, error: DocumentError) -> JSONResponse:
+        return JSONResponse({"detail": str(error)}, status_code=400)
+
+    @app.get("/api/languages")
+    def languages() -> list[dict]:
+        return [{"code": code, "label": language.label} for code, language in LANGUAGES.items()]
+
+    @app.post("/api/documents", status_code=201)
+    async def add_document(request: Request, name: str = Query(max_length=300)) -> dict:
+        # This type makes browsers ask first, so another website cannot send files here.
+        if request.headers.get("content-type") != "application/octet-stream":
+            raise HTTPException(415, "send the file as application/octet-stream")
+        data = bytearray()
+        async for piece in request.stream():
+            data += piece
+            if len(data) > MAX_BYTES:
+                raise DocumentError(f"This file is over {MAX_BYTES >> 20} MB.")
+        return await run_in_threadpool(studio.add_document, name, bytes(data))
+
     @app.get("/api/lessons")
     def library() -> list[dict]:
         return studio.library()
 
     @app.post("/api/lessons", status_code=201)
     def create(body: NewLesson) -> dict:
-        return public(studio.create(body.topic.strip()))
+        return public(studio.create(body.topic.strip(), body.language, body.document, body.pages))
 
     @app.get("/api/lessons/{lesson_id}")
     def lesson(lesson_id: str) -> dict:
@@ -88,11 +120,11 @@ def create_app(studio: Studio) -> FastAPI:
     return app
 
 
-def serve(port: int = 8000) -> None:
+def serve(port: int = 8000, model: str = "") -> None:
     import uvicorn
 
     from .llm import connect
 
-    studio = Studio(connect())
+    studio = Studio(connect(model))
     studio.start()
     uvicorn.run(create_app(studio), host="127.0.0.1", port=port, log_level="warning")

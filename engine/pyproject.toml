@@ -12,6 +12,7 @@ dependencies = [
     "kokoro-onnx>=0.6.1",
     "fastapi>=0.115",
     "uvicorn>=0.30",
+    "pypdf>=5.0",
 ]
 
 [project.optional-dependencies]
