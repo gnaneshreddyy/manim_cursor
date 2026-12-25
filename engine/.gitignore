@@ -1,4 +1,5 @@
 .venv/
+.venv-train/
 .tools/
 .python/
 .uv-cache/

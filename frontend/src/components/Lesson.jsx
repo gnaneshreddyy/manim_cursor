@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { captionsUrl, explain, getLesson, isBusy, retry, videoUrl } from '../api'
+import { captionsUrl, explain, getLesson, isBusy, pageList, retry, videoUrl } from '../api'
 import Beats from './Beats'
 import Lost from './Lost'
 
@@ -90,7 +90,8 @@ export default function Lesson({ id }) {
     <main className="lesson">
       <Back />
       <header>
-        <h1>{lesson.title}</h1>
+        <h1 lang={lesson.language}>{lesson.title}</h1>
+        {lesson.document && <p className="hint">From {lesson.document.name}</p>}
         {lesson.prerequisites.length > 0 && (
           <p className="hint">Builds on: {lesson.prerequisites.join(', ')}</p>
         )}
@@ -129,7 +130,7 @@ export default function Lesson({ id }) {
               onTimeUpdate={(event) => setNow(event.target.currentTime)}
               onEnded={next}
             >
-              <track kind="captions" srcLang="en" label="English" src={captionsUrl(id, clip.id)} />
+              <track kind="captions" srcLang={lesson.language} label="Captions" src={captionsUrl(id, clip.id)} />
             </video>
             {lostAt === null ? (
               <button className="lost-button" onClick={lost}>I’m lost here</button>
@@ -138,7 +139,8 @@ export default function Lesson({ id }) {
             )}
           </div>
           <section aria-label="Narration">
-            <h2>{clip.title}</h2>
+            <h2 lang={lesson.language}>{clip.title}</h2>
+            {clip.pages?.length > 0 && <p className="hint pages">From {pageList(lesson.document.unit, clip.pages)}</p>}
             <Beats clip={clip} details={details} now={now} onSeek={seek} onWatch={watch} onRetry={again} />
           </section>
         </div>
@@ -158,14 +160,17 @@ function SceneButton({ scene, current, onWatch, onRetry }) {
     )
   }
   const failed = scene.status === 'failed'
+  const stopped = ranOut(scene) ? 'Waiting for free AI requests' : 'Could not be made'
   return (
     <span className="scene-note">
       {scene.title}
-      <small>{failed ? 'Could not be made' : scene.note || 'waiting'}</small>
+      <small>{failed ? stopped : scene.note || 'waiting'}</small>
       {failed && <button onClick={() => onRetry(scene.id)}>Try again</button>}
     </span>
   )
 }
+
+const ranOut = (clip) => clip.note?.startsWith('The free AI models')
 
 function Waiting({ lesson, onRetry }) {
   if (lesson.status === 'failed') {
@@ -186,7 +191,7 @@ function Waiting({ lesson, onRetry }) {
           <p className="hint">You can watch the first scene as soon as it is ready. You can leave this page and come back.</p>
         </>
       ) : (
-        <p>None of the scenes could be made. Use “Try again” above, or ask in a different way.</p>
+        <p>{lesson.clips.find(ranOut)?.note ?? 'None of the scenes could be made. Use “Try again” above, or ask in a different way.'}</p>
       )}
     </div>
   )

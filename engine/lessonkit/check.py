@@ -146,7 +146,7 @@ def captions(timeline: list[dict]) -> str:
     """The narration as subtitles, one sentence at a time, timed by its word count."""
     blocks = []
     for beat in timeline:
-        sentences = re.split(r"(?<=[.?!])\s+", beat["narration"])
+        sentences = re.split(r"(?<=[.?!।])\s+", beat["narration"])
         words, start = len(beat["narration"].split()), beat["spoken_from"]
         for sentence in sentences:
             end = start + beat["spoken_seconds"] * len(sentence.split()) / words

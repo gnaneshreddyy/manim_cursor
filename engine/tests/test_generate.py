@@ -150,3 +150,13 @@ def test_a_lasting_refusal_goes_to_the_next_model(monkeypatch, refusal):
     chain = llm.FreeChain([hosted, Scripted("from the backup")])
     assert chain.complete([]) == "from the backup"
     assert chain.model == "scripted" and not waits
+
+
+@pytest.mark.parametrize(("text", "ending"), [("```python\nx = 1\n", "stop"), ("half a pl", None), ("half", "length")])
+def test_a_reply_that_was_cut_off_is_not_used(monkeypatch, text, ending):
+    hosted = llm._Hosted("free", "http://test", "none")
+    choice = types.SimpleNamespace(delta=types.SimpleNamespace(content=text), finish_reason=ending)
+    fake = types.SimpleNamespace(create=lambda **_: [types.SimpleNamespace(choices=[choice])])
+    monkeypatch.setattr(hosted, "_api", types.SimpleNamespace(chat=types.SimpleNamespace(completions=fake)))
+    with pytest.raises(llm.NoModel, match="incomplete"):
+        hosted._ask([])

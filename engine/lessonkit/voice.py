@@ -9,15 +9,16 @@ import hashlib
 import json
 import logging
 import os
+import re
 import threading
 import wave
 from pathlib import Path
 
 from . import assets
+from .languages import LANGUAGES
 from .paths import RUNS
 from .spec import SceneSpec
 
-DEFAULT_VOICE = "af_heart"
 SPEED = 0.95
 _lock = threading.Lock()
 _speaker = None
@@ -27,25 +28,27 @@ def available() -> bool:
     return assets.ready("voice")
 
 
-def narrate(spec: SceneSpec) -> dict[str, dict]:
+def narrate(spec: SceneSpec, language: str = "en") -> dict[str, dict]:
     """Return {beat id: {"file", "seconds"}}, or nothing if the voice is not installed."""
     if not available():
         return {}
-    return {beat.id: _speak(beat.narration) for beat in spec.beats}
+    return {beat.id: _speak(beat.narration, language) for beat in spec.beats}
 
 
-def _speak(text: str) -> dict:
-    voice = os.environ.get("LESSON_VOICE", DEFAULT_VOICE)
+def _speak(text: str, language: str) -> dict:
+    voice = LANGUAGES[language].voice
+    if language == "en":
+        voice = os.environ.get("LESSON_VOICE", voice)
     key = hashlib.sha256(json.dumps([text, voice, SPEED]).encode()).hexdigest()[:24]
     path = RUNS / "voice" / f"{key}.wav"
     if not path.exists():
-        _record(text, voice, path)
+        _record(text, voice, path, language)
     with wave.open(str(path)) as recording:
         seconds = recording.getnframes() / recording.getframerate()
     return {"file": str(path), "seconds": round(seconds, 3)}
 
 
-def _record(text: str, voice: str, path: Path) -> None:
+def _record(text: str, voice: str, path: Path, language: str = "en") -> None:
     import numpy as np
 
     global _speaker
@@ -58,8 +61,11 @@ def _record(text: str, voice: str, path: Path) -> None:
             logging.getLogger("phonemizer").setLevel(logging.ERROR)
 
             _speaker = Kokoro(str(assets.VOICE_MODEL.path), str(assets.VOICE_STYLES.path))
-        language = "en-gb" if voice.startswith("b") else "en-us"
-        samples, rate = _speaker.create(text, voice=voice, speed=SPEED, lang=language)
+        speech = "en-gb" if voice.startswith("b") else LANGUAGES[language].speech
+        sounds = _speaker.tokenizer.phonemize(text, speech)
+        # A foreign letter, such as x in Hindi, is wrapped in marks like (en) that would be read aloud.
+        sounds = re.sub(r"\([a-z]{2,3}(?:-[a-z]+)?\)", "", sounds)
+        samples, rate = _speaker.create(sounds, voice=voice, speed=SPEED, lang=speech, is_phonemes=True)
     path.parent.mkdir(parents=True, exist_ok=True)
     partial = path.with_suffix(f".{threading.get_ident()}.part")
     with wave.open(str(partial), "wb") as recording:

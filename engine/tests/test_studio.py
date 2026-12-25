@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from lessonkit import generate, studio
 from lessonkit.check import Result
+from lessonkit.llm import NoModel
 from lessonkit.server import create_app
 from lessonkit.studio import Studio
 
@@ -31,13 +32,17 @@ class Model:
     def __init__(self):
         self.requests = []
         self.broken = False
+        self.pages = []
 
     def complete(self, messages, schema=None):
         self.requests.append(messages)
         if self.broken:
             raise ConnectionError("offline")
         if schema and "scenes" in schema["properties"]:
-            return OUTLINE
+            outline = json.loads(OUTLINE)
+            for scene in outline["scenes"]:
+                scene["pages"] = self.pages
+            return json.dumps(outline)
         return SPEC.model_dump_json() if schema else scene_code()
 
 
@@ -89,7 +94,7 @@ def test_getting_lost_adds_a_scene_about_that_moment(web):
 
     clips = web.get(f"/api/lessons/{lesson['id']}").json()["clips"]
     assert [c["id"] for c in clips] == ["s1", extra, "s2"]
-    assert clips[1]["status"] == "ready"
+    assert clips[1]["status"] == "ready", clips[1]["note"]
     assert clips[1]["about"]["beat"] == "two" and clips[1]["about"]["resume_at"] == 5
     asked = web.model.requests[0][-1]["content"]
     assert "why two?" in asked and "Its slope is two." in asked and "do not see why it is true" in asked
@@ -127,3 +132,68 @@ def test_file_paths_and_other_hosts_are_kept_out(web):
     lesson = new_lesson(web)
     assert "video" not in lesson["clips"][0]
     assert web.get("/api/lessons", headers={"Host": "evil.example"}).status_code == 400
+
+
+NOTES = "A line has a slope.\nThe slope is the rise over the run.\nFor y = 2x the slope is two.\n"
+
+
+def upload(web, name="notes.md", data=NOTES.encode()):
+    headers = {"Content-Type": "application/octet-stream"}
+    return web.post("/api/documents", params={"name": name}, content=data, headers=headers)
+
+
+def test_a_lesson_is_made_from_an_uploaded_document(web):
+    document = upload(web).json()
+    assert (document["name"], document["unit"], document["count"]) == ("notes.md", "part", 1)
+    web.model.pages = [1]
+    lesson = web.post("/api/lessons", json={"document": document["id"]}).json()
+    web.studio.run_all()
+    lesson = web.get(f"/api/lessons/{lesson['id']}").json()
+    assert [c["status"] for c in lesson["clips"]] == ["ready", "ready"]
+    assert lesson["document"]["name"] == "notes.md" and lesson["clips"][0]["pages"] == [1]
+    outlining, planning = web.model.requests[0][-1]["content"], web.model.requests[1][-1]["content"]
+    assert "rise over the run" in outlining and "rise over the run" in planning
+
+
+def test_an_outline_must_name_real_pages_of_the_document(web):
+    document = upload(web).json()
+    web.model.pages = [7]
+    lesson = web.post("/api/lessons", json={"document": document["id"]}).json()
+    web.studio.run_all()
+    assert web.get(f"/api/lessons/{lesson['id']}").json()["status"] == "failed"
+    assert "chosen from [1]" in web.model.requests[1][-1]["content"]
+
+
+def test_unusable_uploads_are_explained(web):
+    assert "not supported" in upload(web, "a.exe").json()["detail"]
+    assert "could not be read" in upload(web, "a.pdf", b"not a pdf").json()["detail"]
+    assert web.post("/api/documents", params={"name": "a.md"}, content=NOTES).status_code == 415
+    assert web.post("/api/lessons", json={"document": "../../x"}).status_code == 400
+    assert web.post("/api/lessons", json={"topic": " "}).status_code == 422
+
+
+def test_the_language_reaches_every_request(web):
+    lesson = web.post("/api/lessons", json={"topic": "Slope of a line", "language": "es"}).json()
+    web.studio.run_all()
+    assert all("teach in Spanish" in r[0]["content"] for r in web.model.requests)
+    assert web.get(f"/api/lessons/{lesson['id']}").json()["language"] == "es"
+    assert web.post("/api/lessons", json={"topic": "Slope", "language": "xx"}).status_code == 422
+
+
+def test_a_plan_in_the_wrong_language_is_sent_back(web):
+    lesson = web.post("/api/lessons", json={"topic": "Slope of a line", "language": "hi"}).json()
+    web.studio.run_all()
+    clip = web.get(f"/api/lessons/{lesson['id']}").json()["clips"][0]
+    assert clip["status"] == "failed"
+    assert "must be in Hindi" in web.model.requests[2][-1]["content"]
+
+
+def test_a_learner_is_told_when_the_free_limits_have_run_out(web, monkeypatch):
+    def refuse(*_):
+        raise NoModel("gemini: Error code 429")
+
+    monkeypatch.setattr(web.model, "complete", refuse)
+    lesson = web.post("/api/lessons", json={"topic": "Slope of a line"}).json()
+    web.studio.run_all()
+    note = web.get(f"/api/lessons/{lesson['id']}").json()["note"]
+    assert note.startswith("The free AI models") and "429" not in note

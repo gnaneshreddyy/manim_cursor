@@ -2,7 +2,7 @@
 
 Ask a question about maths or physics and get a short narrated video that draws the answer. If you get lost,
 press **"I'm lost here"**: that exact moment gets its own extra scene, and then the lesson picks up where you
-left it.
+left it. You can also teach from your own notes or textbook, and in six languages.
 
 ![A scene from a generated lesson: a skater pulls their arms in, inertia falls and spin speed rises while momentum stays at 10](docs/lesson.png)
 
@@ -55,11 +55,23 @@ Everything runs on free models. The free limits allow a few new lessons a day. T
 about 4 minutes and a whole lesson about 20. See [engine/README.md](engine/README.md) for the models, the
 commands and how the checks work.
 
+## Your own notes, your own language
+
+- **From a document:** upload a PDF, PowerPoint, Word or text file, and say which pages to use if you like. The
+  lesson follows them and shows which page each scene came from. Scanned pages and photos cannot be read yet. The
+  text you choose goes to the AI model's provider, and on the free tier Google may use it, so do not upload
+  private files.
+- **Languages:** English, Hindi, Spanish, French, Italian and Portuguese, for the voice, the words on screen and
+  the captions. The voice model has no Telugu, Tamil or other Indian languages.
+
 ## Where it stands
 
 - Works: typed question to full lesson, narration, "I'm lost here", download as one video.
 - Focus: calculus, trigonometry, coordinate geometry, rotational physics and kinematics, with one verified
   sample lesson each.
+- New and not yet proven from start to finish: lessons from documents and lessons in other languages. Reading files,
+  planning in Hindi, the five new voices and a translated Hindi scene all work, but no such lesson has been completed by
+  a model yet.
 - Not measured yet: how often a new topic succeeds. The 30-topic benchmark is written but has not been run in full.
 - Known limit: the checks cannot tell whether an explanation is *clear*. A person still has to judge that.
 
@@ -75,5 +87,4 @@ commands and how the checks work.
 
 - Run the full benchmark and fix the most common faults
 - Compare paid models on the same benchmark
-- Upload a document and get a lesson about it
-- More languages
+- [Train a small model](engine/training/README.md) on scenes that passed. The code is written but has not been run

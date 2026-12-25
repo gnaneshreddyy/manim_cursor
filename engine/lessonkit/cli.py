@@ -12,6 +12,7 @@ from typing import get_args
 
 from . import assets
 from .check import Result, check_scene
+from .languages import LANGUAGES
 from .paths import LESSONS, ROOT, RUNS
 from .spec import Lesson, SceneSpec, Subject, load_lesson
 from .voice import narrate
@@ -63,16 +64,16 @@ def locate(result_file: Path, at: float) -> dict:
     raise ValueError(f"{at:.1f}s is outside the video, which ends at {timeline[-1]['end']:.1f}s")
 
 
-def _generate(topics: list[dict], jobs: int, repairs: int) -> int:
+def _generate(topics: list[dict], jobs: int, repairs: int, model: str) -> int:
     from .generate import Outcome, generate, slug
     from .llm import connect
 
-    client = connect()
+    client = connect(model)
 
     def one(item: dict) -> Outcome:
         folder = RUNS / "generated" / time.strftime("%Y%m%d_%H%M%S") / slug(item["topic"])
         try:
-            return generate(item["topic"], item["subject"], client, folder, repairs)
+            return generate(item["topic"], item["subject"], client, folder, repairs, item.get("language", "en"))
         except Exception as error:  # One bad topic or dropped connection must not end the whole run.
             print(f"STOPPED  {item['topic']}: {type(error).__name__}: {error}", file=sys.stderr)
             return Outcome(folder)
@@ -108,10 +109,12 @@ def main() -> int:
     setup = commands.add_parser("setup", help="download a free model that runs on this computer")
     setup.add_argument("what", choices=("voice", "local-model"))
     web = commands.add_parser("serve", help="run the web service for the player")
+    web.add_argument("--model", default="", help="use only models whose name starts with this, such as gemini")
     web.add_argument("--port", type=int, default=8000)
     make = commands.add_parser("generate", help="make a new scene with a model")
     make.add_argument("topic")
     make.add_argument("--subject", required=True, choices=get_args(Subject))
+    make.add_argument("--language", choices=tuple(LANGUAGES), default="en")
     bench = commands.add_parser("bench", help="run the fixed topic set, to compare models and prompts")
     bench.add_argument("--subject", choices=get_args(Subject))
     bench.add_argument("--limit", type=int, help="topics in total")
@@ -119,6 +122,7 @@ def main() -> int:
     bench.add_argument("--jobs", type=int, default=2)
     for command in (make, bench):
         command.add_argument("--repairs", type=int, default=4, help="fixes allowed after the first try")
+        command.add_argument("--model", default="", help="use only models whose name starts with this, such as local")
     args = parser.parse_args()
     if args.command == "locate":
         print(json.dumps(locate(args.result, seconds_from(args.at)), indent=2))
@@ -126,14 +130,14 @@ def main() -> int:
     if args.command == "serve":
         from .server import serve
 
-        serve(args.port)
+        serve(args.port, args.model)
         return 0
     if args.command == "setup":
         assets.fetch(args.what)
         print(f"{args.what} is ready")
         return 0
     if args.command == "generate":
-        return _generate([{"topic": args.topic, "subject": args.subject}], 1, args.repairs)
+        return _generate([{"topic": args.topic, "subject": args.subject, "language": args.language}], 1, args.repairs, args.model)
     if args.command == "bench":
         topics = json.loads((ROOT / "topics.json").read_text(encoding="utf-8"))
         shown = {load_lesson(f).topic for f in _folders([])}  # The model sees these as examples.
@@ -142,7 +146,7 @@ def main() -> int:
             subjects = [t["subject"] for t in chosen]
             chosen = [t for i, t in enumerate(chosen) if subjects[:i].count(t["subject"]) < args.each]
         chosen = chosen[: args.limit]
-        return _generate(chosen, args.jobs, args.repairs)
+        return _generate(chosen, args.jobs, args.repairs, args.model)
     return _run(args.lessons, "check" if args.command == "check" else "final", args.jobs)
 
 

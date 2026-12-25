@@ -11,6 +11,7 @@ import json
 import queue
 import re
 import secrets
+import sys
 import threading
 import time
 from pathlib import Path
@@ -19,13 +20,17 @@ from pydantic import ValidationError
 
 from . import prompts, voice
 from .check import check_scene
+from .documents import Shelf, choose, excerpt
 from .generate import block, explain_errors, make_scene, slug, with_repair
+from .issues import Issue
 from .join import join
-from .llm import Client
+from .llm import Client, NoModel
 from .paths import LESSONS, RUNS
 from .spec import Outline, SceneSpec, load_lesson
 
 URGENT, NORMAL = 0, 1
+# The web app looks for the first four words.
+BUSY = "The free AI models are not answering. Their daily limits have probably run out, so try again later."
 _ID = re.compile(r"^[a-z0-9_]{1,80}$")
 
 
@@ -37,6 +42,7 @@ class Studio:
     def __init__(self, client: Client, root: Path = RUNS / "lessons", samples: Path = RUNS / "final") -> None:
         self._client = client
         self._root = root
+        self._shelf = Shelf(root.parent / "documents")
         self._lock = threading.RLock()
         self._joining = threading.Lock()
         self._jobs: queue.PriorityQueue = queue.PriorityQueue()
@@ -53,15 +59,24 @@ class Studio:
     def library(self) -> list[dict]:
         lessons = [self._load(p.parent.name) for p in self._root.glob("*/state.json")]
         lessons.sort(key=lambda s: s["created"], reverse=True)
-        keys = ("id", "title", "topic", "subject", "status", "sample", "created")
+        keys = ("id", "title", "topic", "subject", "status", "sample", "created", "language", "document")
         return [{k: s[k] for k in keys} | {"clips": len(s["clips"])} for s in lessons]
 
     def get(self, lesson_id: str) -> dict:
         return self._load(lesson_id)
 
-    def create(self, topic: str) -> dict:
-        lesson_id = f"{slug(topic)[:40]}_{secrets.token_hex(3)}"
-        state = _blank(lesson_id, topic)
+    def add_document(self, name: str, data: bytes) -> dict:
+        document = self._shelf.add(name, data)
+        return {"id": document["id"], "name": document["name"], "unit": document["unit"], "count": len(document["pages"])}
+
+    def create(self, topic: str, language: str = "en", document_id: str | None = None, pages: str = "") -> dict:
+        source = None
+        if document_id:
+            document = self._shelf.get(document_id)
+            source = {k: document[k] for k in ("id", "name", "unit")} | {"pages": choose(document, topic, pages)}
+        lesson_id = f"{slug(topic or Path(source['name']).stem)[:40]}_{secrets.token_hex(3)}"
+        state = _blank(lesson_id, topic or source["name"])
+        state.update(asked=topic, language=language, document=source)
         self._save(state)
         self._add(NORMAL, "outline", lesson_id, None)
         return state
@@ -75,6 +90,7 @@ class Studio:
                 raise NotFound(f"clip {clip_id!r} has not finished")
             beat = next((b for b in clip["timeline"] if at < b["end"]), clip["timeline"][-1])
             extra = _clip(f"x{secrets.token_hex(3)}", "Looking closer", beat["narration"], kind="detail")
+            extra["pages"] = clip.get("pages", [])
             extra["about"] = {
                 "clip": clip_id, "beat": beat["beat"], "resume_at": beat["start"],
                 "reason": reason, "question": question,
@@ -144,7 +160,8 @@ class Studio:
             else:
                 self._make(lesson_id, clip_id)
         except Exception as error:  # A failed job is shown to the learner; it must not stop the queue.
-            note = f"{type(error).__name__}: {str(error)[:300]}"
+            print(f"{lesson_id} {clip_id or kind}: {type(error).__name__}: {error}", file=sys.stderr)
+            note = BUSY if isinstance(error, NoModel) else f"{type(error).__name__}: {str(error)[:300]}"
             with self._lock:
                 state = self._load(lesson_id)
                 if clip_id:
@@ -155,18 +172,25 @@ class Studio:
 
     def _outline(self, lesson_id: str) -> None:
         self._change(lesson_id, note="choosing the scenes")
-        topic = self._load(lesson_id)["topic"]
-        request = messages = prompts.outlining(topic)
+        state = self._load(lesson_id)
+        source, allowed = state["document"], (state["document"] or {}).get("pages", [])
+        asked = state["topic"] if state["asked"] is None else state["asked"]
+        request = messages = prompts.outlining(asked, state["language"], self._pages(state, allowed))
         for _ in range(3):
             reply = block(self._client.complete(messages, Outline.model_json_schema()))
             try:
                 outline = Outline.model_validate_json(reply)
-                break
             except ValidationError as error:
                 messages = with_repair(request, reply, explain_errors(error))
+                continue
+            if not source or all(s.pages and set(s.pages) <= set(allowed) for s in outline.scenes):
+                break
+            fault = f"every scene must list the {source['unit']}s it teaches, chosen from {allowed}"
+            messages = with_repair(request, reply, [Issue("plan", "wrong_pages", fault)])
         else:
             raise RuntimeError("the model could not outline this topic")
-        clips = [_clip(f"s{i + 1}", s.title, s.goal) for i, s in enumerate(outline.scenes)]
+        clips = [_clip(f"s{i + 1}", s.title, s.goal) | {"pages": s.pages if source else []}
+                 for i, s in enumerate(outline.scenes)]  # fmt: skip
         self._change(
             lesson_id, title=outline.title, subject=outline.subject, prerequisites=outline.prerequisites,
             outline=outline.model_dump(), clips=clips, note="", status="ready",
@@ -182,28 +206,35 @@ class Studio:
         def progress(note: str) -> None:
             self._change_clip(lesson_id, clip_id, status="making", note=note)
 
+        language, material = state["language"], self._pages(state, clip.get("pages", []))
         if about := clip["about"]:
             source = Path(_find(state, about["clip"])["video"]).parents[3] / "spec.json"
             spec = SceneSpec.model_validate_json(source.read_text(encoding="utf-8"))
-            request = prompts.explaining(spec, about["beat"], about["reason"], about["question"])
+            request = prompts.explaining(spec, about["beat"], about["reason"], about["question"], language, material)
         else:
             outline = Outline.model_validate(state["outline"])
-            request = prompts.planning(state["topic"], state["subject"], outline, int(clip_id[1:]) - 1)
+            request = prompts.planning(
+                state["topic"], state["subject"], outline, int(clip_id[1:]) - 1, language, material
+            )
 
-        outcome = make_scene(request, state["subject"], self._client, folder, progress=progress)
+        outcome = make_scene(request, state["subject"], self._client, folder, progress=progress, language=language)
         if not outcome.passed:
             left = outcome.result.issues if outcome.result else []
             reason = left[0].message if left else "no plan passed the checks"
             self._change_clip(lesson_id, clip_id, status="failed", note=f"could not make a scene that passes: {reason}")
             return
         progress("rendering the final video")
-        final = check_scene(outcome.spec, outcome.code, folder / "final", "final", voice.narrate(outcome.spec))
+        final = check_scene(outcome.spec, outcome.code, folder / "final", "final", voice.narrate(outcome.spec, language))
         if final.video is None:
             raise RuntimeError(final.issues[0].message if final.issues else "the final render failed")
         self._change_clip(
             lesson_id, clip_id, status="ready", note="", title=outcome.spec.title, goal=outcome.spec.goal,
             video=str(final.video), duration=final.duration, timeline=final.timeline, model=self._client.model,
         )  # fmt: skip
+
+    def _pages(self, state: dict, numbers: list[int]) -> str:
+        source = state["document"]
+        return excerpt(self._shelf.get(source["id"]), numbers) if source and numbers else ""
 
     # ---- state on disk -----------------------------------------------------
 
@@ -217,7 +248,8 @@ class Studio:
         with self._lock:
             if not path.exists():
                 raise NotFound("no such lesson")
-            return json.loads(path.read_text(encoding="utf-8"))
+            state = json.loads(path.read_text(encoding="utf-8"))
+            return _blank(state["id"], state["topic"]) | state  # Older lessons lack the newer fields.
 
     def _save(self, state: dict) -> None:
         path = self._path(state["id"])
@@ -284,7 +316,7 @@ def _blank(lesson_id: str, topic: str) -> dict:
     return {
         "id": lesson_id, "topic": topic, "title": topic, "subject": None, "prerequisites": [],
         "status": "making", "note": "waiting to start", "sample": False, "created": time.time(),
-        "outline": None, "clips": [],
+        "outline": None, "clips": [], "language": "en", "document": None, "asked": None,
     }  # fmt: skip
 
 
