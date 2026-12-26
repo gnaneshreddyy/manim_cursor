@@ -80,12 +80,14 @@ from .components import (  # noqa: E402
     track,
     words,
 )
+from .parts import angle_arc, labelled_vector, right_triangle, turning_arrow, wheel  # noqa: E402
 from .stage import LessonScene  # noqa: E402
 
 __all__ = [
     # lessonkit
     "LessonScene", "words", "formula", "backed", "live_number", "readout", "graph",
     "line_on", "region", "track", "brace", "car",
+    "turning_arrow", "labelled_vector", "angle_arc", "right_triangle", "wheel",
     "INK", "MUTED", "BLUE", "YELLOW", "GREEN", "RED", "PURPLE", "ORANGE", "WHITE", "GRAY", "GREY",
     # manim
     "UP", "DOWN", "LEFT", "RIGHT", "UL", "UR", "DL", "DR", "ORIGIN", "PI", "TAU", "DEGREES",

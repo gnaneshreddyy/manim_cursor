@@ -208,6 +208,8 @@ Rules
 - At most {MAX_WORDS_ON_SCREEN} words and numbers may be on screen at once, so aim for 30. The voice
   explains; the screen shows. Use font size 28 or more, and 34 or more for formulas with powers.
 - Draw from the maths: compute positions from functions, never by eye.
+- Use turning_arrow, labelled_vector, angle_arc, right_triangle and wheel instead of building these by hand.
+  They keep labels clear of lines and point arrowheads the right way.
 - Keep the animations in a beat shorter than its narration. The stage holds the picture until the voice
   finishes, so never pad with self.wait.
 - {_TYPST}
