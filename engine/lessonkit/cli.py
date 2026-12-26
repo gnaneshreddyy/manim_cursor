@@ -84,7 +84,8 @@ def _generate(topics: list[dict], jobs: int, repairs: int, model: str) -> int:
             outcomes.append(outcome)
             print(
                 f"{'PASS' if outcome.passed else 'FAIL'}  {item['subject']}: {item['topic']}"
-                f"  ({outcome.plan_attempts} plans, {outcome.code_attempts} code attempts)"
+                f"  ({outcome.plan_attempts} plans, {outcome.code_attempts} code attempts,"
+                f" {outcome.light_requests} by the light model, {len(outcome.fixes)} fixes by rule)"
             )
             if not outcome.passed:
                 for issue in outcome.result.issues if outcome.result else []:

@@ -33,6 +33,7 @@ class Result:
     duration: float = 0.0
     timeline: list[dict] = field(default_factory=list)
     measured: list[dict] = field(default_factory=list)
+    moves: list[dict] = field(default_factory=list)  # small moves of labels that would clear them
 
     @property
     def machine_failed(self) -> bool:
@@ -80,10 +81,8 @@ def check_math(spec: SceneSpec) -> tuple[list[Issue], dict[str, float]]:
     return issues, answer["expected"]
 
 
-def _render(spec: SceneSpec, code: str, out: Path, quality: str) -> dict:
+def _render(out: Path, quality: str) -> dict:
     spec_file, code_file = out / "spec.json", out / "scene.py"
-    spec_file.write_text(spec.model_dump_json(indent=2), encoding="utf-8")
-    code_file.write_text(code, encoding="utf-8")
     command = [sys.executable, "-m", "lessonkit.worker", str(spec_file), str(code_file), str(out), quality]
     timeout = RENDER_TIMEOUT[quality]
     with (out / "render.log").open("w", encoding="utf-8") as log:
@@ -170,13 +169,15 @@ def check_scene(
         shutil.rmtree(out)
     out.mkdir(parents=True)
     out = out.resolve()
+    (out / "spec.json").write_text(spec.model_dump_json(indent=2), encoding="utf-8")
+    (out / "scene.py").write_text(code, encoding="utf-8")
     if voice:
         (out / "voice.json").write_text(json.dumps(voice), encoding="utf-8")
 
     code_issues = check_code(code)
     with ThreadPoolExecutor(2) as pool:
         maths = pool.submit(check_math, spec)
-        report = pool.submit(_render, spec, code, out, quality).result() if not code_issues else None
+        report = pool.submit(_render, out, quality).result() if not code_issues else None
         math_issues, expected = maths.result()
     result = Result(code_issues + math_issues, out)
     if report is not None:
@@ -185,6 +186,7 @@ def check_scene(
         result.duration = report.get("duration", 0.0)
         result.timeline = report.get("timeline", [])
         result.measured = report.get("measured", [])
+        result.moves = report.get("moves", [])
     if result.video:
         result.video.with_suffix(".srt").write_text(captions(result.timeline), encoding="utf-8")
     summary = {

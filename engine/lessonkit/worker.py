@@ -61,6 +61,7 @@ def run(spec_file: Path, code_file: Path, out: Path, quality: str) -> dict:
         report["faults"] = [
             {"code": f.code, "message": f.message, **context} for f, context in scene.faults.items()
         ]
+        report["moves"] = scene.room.moves(list(scene.faults))
     return report
 
 

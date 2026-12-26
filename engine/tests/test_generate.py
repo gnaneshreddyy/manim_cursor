@@ -3,6 +3,8 @@
 import json
 import time
 import types
+import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import pytest
@@ -12,7 +14,7 @@ from openai import APIStatusError
 
 from lessonkit import generate as loop
 from lessonkit import llm
-from lessonkit.check import Result
+from lessonkit.check import Result, check_scene
 from lessonkit.generate import generate
 from lessonkit.issues import Issue
 from lessonkit.spec import load_lesson
@@ -65,6 +67,102 @@ def test_a_failing_machine_is_not_blamed_on_the_model(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="out of memory"):
         generate("A line", "calculus", client, tmp_path / "run")
     assert len(client.requests) == 2
+
+
+ON_LINE = scene_code(two='self.show("t", words("on it").move_to(line.get_center()), run_time=0.3)')
+WRONG = scene_code(slope="1.8")
+STEEPER = scene_code(slope="1.8", two="self.play(line.animate.set_color(RED), run_time=7)")  # Two faults.
+
+
+@pytest.fixture(scope="module")
+def checked(tmp_path_factory):
+    """Real checks, but each scene is rendered only once for all the tests below."""
+    root, done = tmp_path_factory.mktemp("checked"), {}
+
+    def check(spec, code, *_, **__):
+        if code not in done:
+            done[code] = check_scene(spec, code, root / str(len(done)) / uuid.uuid4().hex)
+        return done[code]
+
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(lambda code: check(SPEC, code + "\n"), {ON_LINE, WRONG, STEEPER, scene_code()}))
+    return check
+
+
+@pytest.fixture
+def quick(checked, monkeypatch):
+    monkeypatch.setattr(loop, "check_scene", checked)
+
+
+def with_light(main, light):
+    client = Scripted(fenced(SPEC.model_dump_json(), "json"), *map(fenced, main))
+    client.light = Scripted(*map(fenced, light))
+    client.light.model = "light"
+    return client
+
+
+def made(client, tmp_path):
+    outcome = generate("A line", "calculus", client, tmp_path / "run", repairs=2)
+    log = [json.loads(line) for line in (tmp_path / "run" / "attempts.jsonl").read_text("utf-8").splitlines()]
+    return outcome, [(r["model"], r["by"], r["passed"]) for r in log if r["stage"] == "code"]
+
+
+@pytest.mark.usefixtures("quick")
+def test_a_label_on_a_line_is_fixed_without_asking_again(tmp_path):
+    outcome, tries = made(with_light([ON_LINE], []), tmp_path)
+    assert outcome.passed and tries == [("scripted", "model", False), ("scripted", "rules", True)]
+    assert (outcome.code_attempts, outcome.light_requests) == (1, 0)
+    assert "nudges = " in outcome.code and outcome.fixes == ["moved 'on it'"]
+
+
+@pytest.mark.usefixtures("quick")
+def test_the_light_model_repairs_what_rules_cannot(tmp_path):
+    client = with_light([WRONG], [scene_code()])
+    outcome, tries = made(client, tmp_path)
+    assert outcome.passed and tries == [("scripted", "model", False), ("light", "model", True)]
+    assert (outcome.model, outcome.light_requests) == ("light", 1)
+    assert "drawn as 1.8" in client.light.requests[0][-1]["content"]
+
+
+@pytest.mark.usefixtures("quick")
+def test_the_main_model_takes_over_from_the_best_version_when_the_light_one_fails(tmp_path):
+    client = with_light([WRONG, scene_code()], [STEEPER])
+    outcome, tries = made(client, tmp_path)
+    assert outcome.passed and [t[0] for t in tries] == ["scripted", "light", "scripted"]
+    assert "run_time=7" not in client.requests[-1][-2]["content"]
+
+
+@pytest.mark.usefixtures("quick")
+def test_a_light_model_that_helps_gets_a_second_try(tmp_path):
+    outcome, tries = made(with_light([STEEPER], [WRONG, scene_code()]), tmp_path)
+    assert outcome.passed and [t[0] for t in tries] == ["scripted", "light", "light"]
+
+
+@pytest.mark.usefixtures("quick")
+def test_a_scene_goes_on_when_either_model_runs_out(tmp_path):
+    def refuse(*_):
+        raise llm.NoModel("used up")
+
+    client = with_light([WRONG, scene_code()], [])
+    client.light.complete = refuse
+    assert made(client, tmp_path / "light")[0].passed
+
+    client = with_light([WRONG], [STEEPER, scene_code()])
+    drafts = client.complete
+    client.complete = lambda *a: drafts(*a) if client.replies else refuse()
+    outcome, tries = made(client, tmp_path / "main")
+    assert outcome.passed and [t[0] for t in tries] == ["scripted", "light", "light"]
+
+
+def test_the_light_model_is_set_up_only_with_a_gemini_key(monkeypatch):
+    for name in ("LLM_API_KEY", "GEMINI_API_KEY", "GEMINI_MODEL", "OPENROUTER_API_KEY", "LIGHT_MODEL"):
+        monkeypatch.setenv(name, "")  # An empty value also stops .env from being used.
+    assert llm.connect().light is None
+    monkeypatch.setenv("GEMINI_API_KEY", "placeholder")
+    assert [c.model for c in llm.connect("gemini").light._clients] == list(llm.LIGHT_MODELS)
+    assert llm.connect("local").light is None
+    monkeypatch.setenv("LIGHT_MODEL", "none")
+    assert llm.connect().light is None
 
 
 class _FakeModel:

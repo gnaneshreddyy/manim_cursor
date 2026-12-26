@@ -197,3 +197,63 @@ def test_a_learner_is_told_when_the_free_limits_have_run_out(web, monkeypatch):
     web.studio.run_all()
     note = web.get(f"/api/lessons/{lesson['id']}").json()["note"]
     assert note.startswith("The free AI models") and "429" not in note
+
+
+def ask(web, topic="Slope of a line", **more):
+    return web.post("/api/lessons", json={"topic": topic, **more})
+
+
+def test_a_question_asked_before_gets_the_saved_lesson(web):
+    first = new_lesson(web)
+    web.model.requests.clear()
+    again = ask(web, "  what is the slope of a line? ")
+    web.studio.run_all()
+    assert again.status_code == 200 and again.json()["id"] == first["id"] and again.json()["reused"]
+    assert web.model.requests == [] and len(web.get("/api/lessons").json()) == 1
+    assert "reused" not in web.get(f"/api/lessons/{first['id']}").json()
+
+
+def test_a_question_being_answered_is_not_started_twice(web):
+    assert ask(web).json()["id"] == ask(web).json()["id"]
+    assert web.studio._jobs.qsize() == 1
+
+
+def test_a_new_lesson_can_still_be_asked_for(web):
+    first = new_lesson(web)
+    others = [ask(web, fresh=True), ask(web, "Slope of a curve"), ask(web, language="es")]
+    assert all(o.status_code == 201 for o in others)
+    assert len({first["id"], *(o.json()["id"] for o in others)}) == 4
+
+
+def test_a_lesson_with_a_missing_scene_is_not_reused(web):
+    first = new_lesson(web)
+    web.studio.video(first["id"], "s2").unlink()
+    assert ask(web).status_code == 201
+
+
+def test_a_failed_lesson_is_not_reused(web):
+    web.model.broken = True
+    new_lesson(web)
+    assert ask(web).status_code == 201
+
+
+def test_lessons_from_a_document_are_reused_for_the_same_pages(web):
+    document, web.model.pages = upload(web).json()["id"], [1]
+    first = ask(web, "", document=document).json()["id"]
+    assert ask(web, "", document=document, pages="1").json()["id"] == first
+    assert ask(web, "notes.md").json()["id"] != first  # The same words, but not about the document.
+
+
+def test_getting_lost_in_the_same_place_shows_the_same_explanation(web):
+    lesson = new_lesson(web)
+
+    def lost(**change):
+        body = {"clip": "s1", "at": 6.2, "reason": "why", "question": "Why two?"} | change
+        return web.post(f"/api/lessons/{lesson['id']}/explain", json=body).json()["clip"]
+
+    first = lost()
+    web.studio.run_all()
+    web.model.requests.clear()
+    assert lost(at=8, question="why two") == first
+    assert web.model.requests == [] and web.studio._jobs.empty()
+    assert len({first, lost(at=1), lost(reason="too_fast"), lost(question="Why not three?")}) == 4

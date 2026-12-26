@@ -42,7 +42,8 @@ def examples_from(folder: Path, rows: list[dict], allowed: tuple[str, ...]) -> l
     """The examples one scene gives. Nothing, if its plan or its code never passed."""
     plan = next((r for r in rows if r["stage"] == "plan" and r["passed"]), None)
     code = [r for r in rows if r["stage"] == "code"]
-    good = next((r for r in code if r["passed"]), None)
+    # Labels moved by rule fit one drawing only, so there is nothing in them to learn.
+    good = next((r for r in code if r["passed"] and "nudges = {" not in r["reply"]), None)
     if plan is None or good is None:
         return []
     spec = SceneSpec.model_validate_json(block(plan["reply"]))

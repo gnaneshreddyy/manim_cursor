@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
@@ -24,6 +24,7 @@ class NewLesson(BaseModel):
     language: Literal[tuple(LANGUAGES)] = "en"
     document: str | None = None
     pages: str = Field(default="", max_length=100)
+    fresh: bool = False  # Make a new lesson even if this was asked before.
 
     @model_validator(mode="after")
     def _something_to_teach(self) -> NewLesson:
@@ -82,8 +83,11 @@ def create_app(studio: Studio) -> FastAPI:
         return studio.library()
 
     @app.post("/api/lessons", status_code=201)
-    def create(body: NewLesson) -> dict:
-        return public(studio.create(body.topic.strip(), body.language, body.document, body.pages))
+    def create(body: NewLesson, response: Response) -> dict:
+        lesson = studio.create(body.topic.strip(), body.language, body.document, body.pages, body.fresh)
+        if lesson.get("reused"):
+            response.status_code = 200
+        return public(lesson)
 
     @app.get("/api/lessons/{lesson_id}")
     def lesson(lesson_id: str) -> dict:
