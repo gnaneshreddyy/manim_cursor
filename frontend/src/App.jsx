@@ -7,6 +7,7 @@ const lessonInUrl = () => window.location.hash.match(/^#\/lesson\/([a-z0-9_]+)$/
 
 export default function App() {
   const [lessonId, setLessonId] = useState(lessonInUrl)
+  const [reused, setReused] = useState(null)
 
   useEffect(() => {
     const follow = () => setLessonId(lessonInUrl())
@@ -14,7 +15,12 @@ export default function App() {
     return () => window.removeEventListener('hashchange', follow)
   }, [])
 
-  if (lessonId) return <Lesson key={lessonId} id={lessonId} />
+  function open(lesson) {
+    setReused(lesson.reused ? lesson.id : null)
+    window.location.hash = `#/lesson/${lesson.id}`
+  }
+
+  if (lessonId) return <Lesson key={lessonId} id={lessonId} reused={reused === lessonId} onCreated={open} />
 
   return (
     <main className="home">
@@ -23,7 +29,7 @@ export default function App() {
         Ask about a topic and watch it drawn. Lost at any moment? Say so, and that moment gets its own
         explanation.
       </p>
-      <Question onCreated={(id) => (window.location.hash = `#/lesson/${id}`)} />
+      <Question onCreated={open} />
       <Library />
     </main>
   )

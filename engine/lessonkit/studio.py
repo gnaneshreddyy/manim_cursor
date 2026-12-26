@@ -26,6 +26,7 @@ from .issues import Issue
 from .join import join
 from .llm import Client, NoModel
 from .paths import LESSONS, RUNS
+from .questions import same_as
 from .spec import Outline, SceneSpec, load_lesson
 
 URGENT, NORMAL = 0, 1
@@ -69,7 +70,10 @@ class Studio:
         document = self._shelf.add(name, data)
         return {"id": document["id"], "name": document["name"], "unit": document["unit"], "count": len(document["pages"])}
 
-    def create(self, topic: str, language: str = "en", document_id: str | None = None, pages: str = "") -> dict:
+    def create(
+        self, topic: str, language: str = "en", document_id: str | None = None, pages: str = "", fresh: bool = False
+    ) -> dict:
+        """Start a lesson, or give back the saved one if this was asked before. `fresh` always starts a new one."""
         source = None
         if document_id:
             document = self._shelf.get(document_id)
@@ -77,9 +81,18 @@ class Studio:
         lesson_id = f"{slug(topic or Path(source['name']).stem)[:40]}_{secrets.token_hex(3)}"
         state = _blank(lesson_id, topic or source["name"])
         state.update(asked=topic, language=language, document=source)
-        self._save(state)
+        with self._lock:  # Held from looking to saving, so two people asking at once share one lesson.
+            if not fresh and (saved := self._asked_before(state)):
+                return saved | {"reused": True}
+            self._save(state)
         self._add(NORMAL, "outline", lesson_id, None)
         return state
+
+    def _asked_before(self, new: dict) -> dict | None:
+        """A lesson for the same question, language and pages that is finished or on its way."""
+        found = [s for p in self._root.glob("*/state.json") if _question(s := self._load(p.parent.name)) == _question(new)]
+        usable = [s for s in found if _usable(s)]
+        return max(usable, key=lambda s: (all(c["status"] == "ready" for c in _scenes(s)), s["created"]), default=None)
 
     def explain(self, lesson_id: str, clip_id: str, at: float, reason: str, question: str) -> dict:
         """Queue an extra scene about the beat playing at `at` seconds into a clip."""
@@ -89,6 +102,11 @@ class Studio:
             if clip["status"] != "ready":
                 raise NotFound(f"clip {clip_id!r} has not finished")
             beat = next((b for b in clip["timeline"] if at < b["end"]), clip["timeline"][-1])
+            for old in state["clips"]:  # Someone got lost here before, for the same reason.
+                about = old["about"] or {}
+                if (about.get("clip"), about.get("beat"), about.get("reason")) == (clip_id, beat["beat"], reason):
+                    if same_as(about["question"]) == same_as(question) and _coming(old):
+                        return old
             extra = _clip(f"x{secrets.token_hex(3)}", "Looking closer", beat["narration"], kind="detail")
             extra["pages"] = clip.get("pages", [])
             extra["about"] = {
@@ -325,6 +343,26 @@ def _clip(clip_id: str, title: str, goal: str, kind: str = "scene") -> dict:
         "id": clip_id, "kind": kind, "title": title, "goal": goal, "status": "waiting", "note": "",
         "video": None, "duration": 0, "timeline": [], "about": None, "model": None,
     }  # fmt: skip
+
+
+def _question(state: dict) -> tuple:
+    """What was asked. Equal for two lessons that would teach the same thing."""
+    source = state["document"]
+    asked = state["topic"] if state["asked"] is None else state["asked"]
+    return same_as(asked), state["language"], source and (source["id"], source["pages"])
+
+
+def _scenes(state: dict) -> list[dict]:
+    return [c for c in state["clips"] if c["kind"] == "scene"]
+
+
+def _coming(clip: dict) -> bool:
+    """True if the clip can be watched, or is about to be made."""
+    return clip["status"] in ("waiting", "making") or (clip["status"] == "ready" and Path(clip["video"]).exists())
+
+
+def _usable(state: dict) -> bool:
+    return state["status"] != "failed" and all(map(_coming, _scenes(state)))
 
 
 def _find(state: dict, clip_id: str) -> dict:

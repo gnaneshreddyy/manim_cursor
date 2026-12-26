@@ -39,7 +39,7 @@ export default function Question({ onCreated }) {
     localStorage.setItem('language', language)
     try {
       const lesson = await createLesson({ topic: topic.trim(), language, document: file?.id, pages: file ? pages : '' })
-      onCreated(lesson.id)
+      onCreated(lesson)
     } catch (problem) {
       setError(problem.message)
       setSending(false)

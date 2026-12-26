@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { captionsUrl, explain, getLesson, isBusy, pageList, retry, videoUrl } from '../api'
+import { captionsUrl, createLesson, explain, getLesson, isBusy, pageList, retry, videoUrl } from '../api'
 import Beats from './Beats'
 import Lost from './Lost'
 
 const POLL_EVERY = 2000
 
-export default function Lesson({ id }) {
+export default function Lesson({ id, reused, onCreated }) {
   const [lesson, setLesson] = useState(null)
   const [error, setError] = useState('')
   const [chosen, setChosen] = useState(null)
@@ -82,13 +82,26 @@ export default function Lesson({ id }) {
     const result = await explain(id, { clip: clip.id, at: lostAt, ...request })
     setLesson(result.lesson)
     setLostAt(null)
+    // Someone asked this before, so it can be watched at once.
+    if (result.lesson.clips.find((c) => c.id === result.clip).has_video) watch(result.clip)
   }
 
   const again = (clipId) => retry(id, clipId).then(setLesson, (problem) => setError(problem.message))
 
+  function makeNew() {
+    const { asked, topic, language, document } = lesson
+    const from = document && { document: document.id, pages: document.pages.join(', ') }
+    createLesson({ topic: asked ?? topic, language, fresh: true, ...from }).then(onCreated, (problem) => setError(problem.message))
+  }
+
   return (
     <main className="lesson">
       <Back />
+      {reused && (
+        <p className="reused" role="status">
+          This was asked before, so here is the saved lesson. <button onClick={makeNew}>Make a new one</button>
+        </p>
+      )}
       <header>
         <h1 lang={lesson.language}>{lesson.title}</h1>
         {lesson.document && <p className="hint">From {lesson.document.name}</p>}
