@@ -54,8 +54,11 @@ def _quote(text: str) -> str:
 _SHORT_WORDS = {"as", "at", "by", "if", "is", "of", "on", "so", "to", "up"}
 
 
-def _typeset(make: Callable[[str], Typst], source: str) -> Typst:
-    """Typeset a formula, quoting plain words that were left bare, such as `slope = rise / run`."""
+def _typeset(make: Callable[[str], Typst], source: str, written: str) -> Typst:
+    """Typeset a formula, quoting plain words that were left bare, such as `slope = rise / run`.
+
+    `written` is the text as the scene gave it. A command in it that Typst does not know is not a plain word.
+    """
     from typst import TypstError
 
     for _ in range(12):
@@ -63,6 +66,8 @@ def _typeset(make: Callable[[str], Typst], source: str) -> Typst:
             return make(source)
         except TypstError as error:
             unknown = re.fullmatch(r"unknown variable: ([^\W\d_]+)", str(error).strip())
+            if unknown and re.search(rf"\\{unknown[1]}(?![A-Za-z])", written.translate(_EATEN)):
+                raise ValueError(f"\\{unknown[1]} is LaTeX; use Typst, or put a word in quotes") from error
             fixed = _spell_out(source, unknown[1]) if unknown else source
             if fixed == source:
                 raise
@@ -71,12 +76,17 @@ def _typeset(make: Callable[[str], Typst], source: str) -> Typst:
 
 
 def _spell_out(source: str, word: str) -> str:
-    """Quote a word, or space out two letters, since `mv` means m times v. Quoted text and labels stay."""
+    """Quote a word, or space out two letters, since `mv` means m times v. Quoted text and labels stay.
+
+    A LaTeX name without its backslash, such as `F cdot r`, becomes the symbol.
+    """
 
     def replace(match: re.Match) -> str:
         if not match["bare"]:
             return match[0]
         index = match.start() and source[match.start() - 1] in "_^"
+        if word in _SURELY_LATEX or (word in _LATEX_UNLESS_INDEX and source[match.start() - 1 : match.start()] != "_"):
+            return f" {_TYPST_NAMES[word]} "
         product = len(word) == 2 and word.lower() not in _SHORT_WORDS and not index
         return " ".join(word) if product else f'"{word}"'
 
@@ -90,7 +100,19 @@ _TYPST_NAMES = {
     "cdot": "dot", "le": "<=", "leq": "<=", "ge": ">=", "geq": ">=", "neq": "!=", "ne": "!=", "pm": "plus.minus",
     "circ": "compose", "to": "->", "rightarrow": "->", "infty": "infinity", "int": "integral", "varphi": "phi.alt",
     "left": "", "right": "", "quad": "quad", "propto": "prop", "perp": "perp",
+    "cdots": "dots.c", "ldots": "dots.h", "mp": "minus.plus", "sim": "tilde.op", "simeq": "tilde.eq",
+    "cong": "tilde.equiv", "oint": "integral.cont", "prod": "product", "leftarrow": "<-", "Rightarrow": "=>",
+    "Leftarrow": "arrow.l.double", "leftrightarrow": "<->", "implies": "==>", "iff": "<==>", "uparrow": "arrow.t",
+    "downarrow": "arrow.b", "notin": "in.not", "cup": "union", "cap": "inter", "ll": "<<", "gg": ">>",
+    "qquad": "wide", "hbar": "planck", "varepsilon": "epsilon", "vartheta": "theta.alt", "varrho": "rho.alt",
 }  # fmt: skip
+# These mean the symbol even without the backslash. The rest, such as `le` or `cup`, could be letters or a word.
+_SURELY_LATEX = {
+    "cdot", "cdots", "ldots", "leq", "geq", "neq", "simeq", "propto", "infty", "oint", "hbar", "notin", "qquad",
+    "rightarrow", "leftarrow", "Rightarrow", "Leftarrow", "leftrightarrow", "uparrow", "downarrow",
+    "varphi", "varepsilon", "vartheta", "varrho",
+}  # fmt: skip
+_LATEX_UNLESS_INDEX = {"circ", "int", "prod", "sim"}  # But F_int is an internal force.
 
 
 # LaTeX commands that take braces, and what Typst calls them. None is for plain text.
@@ -150,7 +172,9 @@ def words(text: str, size: float = 32, color: str = INK) -> Typst:
         parts[::2] = [f"#{_quote(plain)}" if plain else "" for plain in parts[::2]]
         lines.append("".join(parts))
     mob = _typeset(
-        lambda source: Typst(source, font_size=size, color=color, typst_preamble=_FONTS), " \\ ".join(lines)
+        lambda source: Typst(source, font_size=size, color=color, typst_preamble=_FONTS),
+        " \\ ".join(lines),
+        text,
     )
     mob.source_text = text
     return mob
@@ -164,7 +188,7 @@ def formula(expression: str, size: float = 40, color: str = INK, colors: dict[st
     """
     from manim import MathTypst
 
-    expression = _from_latex(expression)
+    written, expression = expression, _from_latex(expression)
     for label in colors or {}:  # Names are often written first, so accept that order too.
         first = rf"\{{\{{\s*{re.escape(label)}\s*:\s*((?:(?!\}}\}}).)+?)\s*\}}\}}"
         if not re.search(rf":\s*{re.escape(label)}\s*\}}\}}", expression):
@@ -182,7 +206,9 @@ def formula(expression: str, size: float = 40, color: str = INK, colors: dict[st
             expression = re.sub(bare, mark, expression)
             if not names:
                 raise ValueError(f"cannot colour {label!r}: it is not in the formula {expression!r}")
-    mob = _typeset(lambda source: MathTypst(source, font_size=size, color=color, typst_preamble=_FONTS), expression)
+    mob = _typeset(
+        lambda source: MathTypst(source, font_size=size, color=color, typst_preamble=_FONTS), expression, written
+    )
     mob.source_text = expression
     for label, names in parts.items():
         for name in names:

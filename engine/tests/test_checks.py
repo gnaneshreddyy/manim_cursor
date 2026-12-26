@@ -158,6 +158,10 @@ def test_latex_symbol_names_are_understood():
         (r"\sqrt{\frac{a}{b}}", "sqrt(frac(a, b))"),
         ("\frac{a}{b} \text{x}", 'frac(a, b) "x"'),  # Python has already turned \f and \t into other characters.
         ("{{ x^{2} : p }} = 4", "{{ x^2 : p }} = 4"),
+        ("tau = F cdot (3 r_1)", "tau = F dot.op (3 r_1)"),  # The backslash is often forgotten.
+        ("theta = 90^circ", "theta = 90^compose"),
+        ("F_int cdot r", 'F_"int" dot.op r'),
+        (r"a \Rightarrow b \ldots", "a => b dots.h"),
     ],
 )
 def test_common_latex_is_understood(latex, typst):
@@ -166,7 +170,7 @@ def test_common_latex_is_understood(latex, typst):
     assert max(abs(a.width - b.width) for a, b in zip(one, other, strict=True)) < 0.01
 
 
-@pytest.mark.parametrize("latex", [r"\frac{1}", r"\frac{1}{2", r"\begin{matrix}", r"\overline{x}"])
+@pytest.mark.parametrize("latex", [r"\frac{1}", r"\frac{1}{2", r"\begin{matrix}", r"\overline{x}", r"a \nonsense b"])
 def test_other_latex_is_refused_with_a_reason(latex):
     with pytest.raises(ValueError, match="use Typst"):
         formula(latex)
