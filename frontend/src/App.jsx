@@ -10,7 +10,11 @@ export default function App() {
   const [reused, setReused] = useState(null)
 
   useEffect(() => {
-    const follow = () => setLessonId(lessonInUrl())
+    const follow = () => {
+      const id = lessonInUrl()
+      setLessonId(id)
+      if (!id) setReused(null) // The note is only for right after asking.
+    }
     window.addEventListener('hashchange', follow)
     return () => window.removeEventListener('hashchange', follow)
   }, [])

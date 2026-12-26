@@ -19,7 +19,8 @@ the numbers. Here nothing is shown until it has been checked.
 4. **Draw.** The model writes [Manim](https://www.manim.community/) code using a small, safe library.
 5. **Check.** The scene is rendered and inspected. Slopes, lengths, areas and angles are measured from the
    drawing itself and compared with the maths. Linked numbers must agree on every frame. Text must be readable.
-6. **Repair.** Faults go back to the model, with the reason, until the scene passes.
+6. **Repair.** Simple faults are fixed by rule, such as moving a label off a line. A light model gets the rest,
+   with the reason for each, and the main model is only asked again if that does not help.
 
 Because every second of a video belongs to one beat, "I'm lost here" knows what was being said, what was on
 screen and what came before.
@@ -51,7 +52,9 @@ npm --prefix ..\frontend run build
 
 Open http://localhost:8000. The `render` step puts five sample lessons in the library, and works without a key.
 
-Everything runs on free models. The free limits allow a few new lessons a day. The first scene of a lesson takes
+Everything runs on free models. The free limits allow a few new lessons a day, so they are used with care: a
+question that was asked before opens the saved lesson and uses no requests, and "Make a new one" is there if you
+want a fresh one. The first scene of a lesson takes
 about 4 minutes and a whole lesson about 20. See [engine/README.md](engine/README.md) for the models, the
 commands and how the checks work.
 
@@ -69,9 +72,8 @@ commands and how the checks work.
 - Works: typed question to full lesson, narration, "I'm lost here", download as one video.
 - Focus: calculus, trigonometry, coordinate geometry, rotational physics and kinematics, with one verified
   sample lesson each.
-- New and not yet proven from start to finish: lessons from documents and lessons in other languages. Reading files,
-  planning in Hindi, the five new voices and a translated Hindi scene all work, but no such lesson has been completed by
-  a model yet.
+- New, with little proof so far: lessons from documents and in other languages. One Hindi lesson of three scenes has
+  been made from a PDF. The other four languages have working voices, but no complete lesson yet.
 - Not measured yet: how often a new topic succeeds. The 30-topic benchmark is written but has not been run in full.
 - Known limit: the checks cannot tell whether an explanation is *clear*. A person still has to judge that.
 

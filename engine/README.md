@@ -3,7 +3,7 @@
 Turns a topic into a narrated, checked Manim lesson, using only free models.
 
 ```
-topic -> outline -> for each scene: plan -> prove the maths -> voice -> write code -> check -> repair -> video
+topic -> asked before? -> outline -> for each scene: plan -> prove the maths -> voice -> write code -> check -> repair -> video
 ```
 
 A scene only counts as finished when every check passes. The timeline maps each second of the
@@ -35,6 +35,22 @@ All free. It tries these in order and moves down when one is missing or out of r
    download above is for Windows. It is much weaker than the other two.
 
 To use a different or paid provider later, set `LLM_API_KEY`, `LLM_MODEL` and `LLM_BASE_URL`.
+
+### Spending fewer requests
+
+- **Reuse.** The web app opens the saved lesson when the same question comes again, in the same language and for
+  the same pages of the same document. The same goes for "I'm lost here" at the same moment for the same reason.
+  Only wording that cannot change the meaning is ignored, so "what is g" and "what is G" stay apart.
+- **Rules.** `autofix.py` corrects slips with one sensible meaning (`gap=` for `buff=`, common LaTeX, Manim's colour
+  names) and moves labels up to 0.6 units to space that stays clear for the whole scene.
+- **A light model.** Faults that are left go to Gemini 3.5 Flash-Lite, which has its own allowance. The main model
+  is asked again only if that does not help, and always for a scene that has to be rethought.
+- **Ready-made parts.** `turning_arrow`, `labelled_vector`, `angle_arc`, `right_triangle` and `wheel` avoid faults
+  that models often make by hand.
+
+Tried on 28 failed attempts saved from earlier runs: the rules finished 1 and put right part of 13 more. Two passed
+because the library had improved since. Of the other 25, one try by the light model finished 16, and 8 of the 9 left
+over came from two weak first drafts. Set `LIGHT_MODEL=none` to turn the light model off.
 
 ## Use
 
@@ -82,9 +98,11 @@ A person still has to watch for that.
 ## Layout
 
 - `lessonkit/spec.py`: the lesson format
-- `lessonkit/stage.py`, `components.py`: the library scene code is written with
+- `lessonkit/stage.py`, `components.py`, `parts.py`: the library scene code is written with
 - `lessonkit/audit.py`, `static_check.py`, `mathcheck.py`, `check.py`: the checks
+- `lessonkit/autofix.py`, `room.py`: repairs by rule, and the search for clear space
 - `lessonkit/generate.py`, `prompts.py`, `llm.py`: the model loop
+- `lessonkit/questions.py`: tells when two questions are the same
 - `lessonkit/studio.py`, `server.py`: whole lessons, "I'm lost here", and the web service
 - `lessonkit/documents.py`, `languages.py`: reading uploads and choosing pages, and the languages offered
 - `lessonkit/voice.py`, `join.py`, `assets.py`: speech, joining clips, model downloads
