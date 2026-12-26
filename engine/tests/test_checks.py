@@ -89,6 +89,11 @@ def test_checker_will_not_delete_a_folder_it_did_not_make(tmp_path):
     assert (tmp_path / "notes.txt").exists()
 
 
+def test_a_scene_that_never_rendered_can_be_checked_again(tmp_path):
+    for _ in range(2):
+        assert [i.code for i in check.check_scene(SPEC, "def (", tmp_path / "out").issues] == ["syntax_error"]
+
+
 def test_plan_must_refer_to_real_beats():
     data = SPEC.model_dump()
     data["measurements"][0]["beat"] = "nine"
@@ -143,8 +148,28 @@ def test_latex_symbol_names_are_understood():
     for latex in (r"\tau = r \times F", "\tau = r \times F"):  # The second holds tabs, a common slip.
         assert len(formula(latex).family_members_with_points()) == right
     assert len(words("$\tau$").family_members_with_points()) == 1
-    with pytest.raises(ValueError, match="LaTeX"):
-        formula(r"\frac{1}{2}")
+
+
+@pytest.mark.parametrize(
+    ("latex", "typst"),
+    [
+        (r"\text{बल} = 10 \text{ N}", '"बल" = 10 "N"'),
+        (r"\frac{1}{2} m v^{2}", "frac(1, 2) m v^2"),
+        (r"\sqrt{\frac{a}{b}}", "sqrt(frac(a, b))"),
+        ("\frac{a}{b} \text{x}", 'frac(a, b) "x"'),  # Python has already turned \f and \t into other characters.
+        ("{{ x^{2} : p }} = 4", "{{ x^2 : p }} = 4"),
+    ],
+)
+def test_common_latex_is_understood(latex, typst):
+    one, other = (formula(text).family_members_with_points() for text in (latex, typst))
+    assert len(one) == len(other)
+    assert max(abs(a.width - b.width) for a, b in zip(one, other, strict=True)) < 0.01
+
+
+@pytest.mark.parametrize("latex", [r"\frac{1}", r"\frac{1}{2", r"\begin{matrix}", r"\overline{x}"])
+def test_other_latex_is_refused_with_a_reason(latex):
+    with pytest.raises(ValueError, match="use Typst"):
+        formula(latex)
 
 
 def test_words_in_other_languages_can_be_typeset():

@@ -38,6 +38,13 @@ def test_a_repaired_scene_gives_three_examples(tmp_path):
     assert all(scene_code().strip() in found[k]["answer"] for k in ("code", "repair"))
 
 
+def test_code_with_labels_moved_by_rule_is_not_an_answer(tmp_path):
+    moved = ("code", scene_code().replace("    def construct", "    nudges = {('t', 'x'): (0.0, 0.3, 1.0)}\n    def construct"), [])
+    save(tmp_path, "line", PLAN, BAD, moved)
+    train, valid, _ = dataset.build(tmp_path)
+    assert not train and not valid
+
+
 def test_what_must_not_be_learned_from_is_left_out(tmp_path):
     save(tmp_path, "never_passed", PLAN, BAD)
     save(tmp_path, "from_gemini", PLAN, GOOD, model="gemini-4-helium")

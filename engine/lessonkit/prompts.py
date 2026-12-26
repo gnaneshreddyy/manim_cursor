@@ -68,7 +68,7 @@ def library_reference() -> str:
     methods = [
         _entry(f"self.{name}", method)
         for name, method in vars(LessonScene).items()
-        if inspect.isfunction(method) and not name.startswith("_") and name not in {"setup", "play", "update_to_time"}
+        if inspect.isfunction(method) and not name.startswith("_") and name not in {"setup", "play", "add", "update_to_time"}
     ]
     return "\n\n".join(
         [

@@ -7,6 +7,9 @@
 4. No key: Qwen3.5-9B on this computer's graphics card.
 
 If one runs out of free requests, the next takes over.
+
+Small repairs go to a light model first (LIGHT_MODELS). It has its own allowance, so the better models' few
+requests are kept for planning and first drafts.
 """
 
 from __future__ import annotations
@@ -34,7 +37,10 @@ GEMINI_MODELS = (
     "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-4-helium", "gemini-3.5-flash",
     "gemini-3.6-flash", "gemini-3-flash-preview",
 )  # fmt: skip
+# These answer in seconds. Only 3.5 Flash-Lite answered on the free tier on 2026-12-26; 3.1 timed out.
+LIGHT_MODELS = ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
 GEMINI_REPLY_TOKENS = 60_000  # Its thinking counts towards this.
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 LOCAL_PORT = 8089
 LOCAL_CONTEXT = 16_384
 SPARE_GRAPHICS_MB = 1800  # With less, Windows moves part of the model out and it runs five times slower.
@@ -59,17 +65,18 @@ class _Hosted:
     LONGEST_WAIT = 120
     SILENCE = 150  # Seconds without any answer before giving up on a request.
 
-    def __init__(self, model: str, base_url: str, key: str, **options: Any) -> None:
+    def __init__(self, model: str, base_url: str, key: str, hurry: bool = False, **options: Any) -> None:
         from openai import OpenAI
 
         self.model = model
         self._options = options
-        self._api = OpenAI(api_key=key, base_url=base_url, timeout=self.SILENCE, max_retries=0)
+        self._waits = self.WAITS[:1] if hurry else self.WAITS
+        self._api = OpenAI(api_key=key, base_url=base_url, timeout=60 if hurry else self.SILENCE, max_retries=0)
 
     def complete(self, messages: list[dict[str, str]], schema: dict | None = None) -> str:
         from openai import APIError
 
-        for wait in (*self.WAITS, None):
+        for wait in (*self._waits, None):
             try:
                 return self._ask(messages)
             except (APIError, NoModel) as error:
@@ -242,8 +249,9 @@ def _end_with_us(process: subprocess.Popen) -> None:
 class FreeChain:
     """Asks the best available model, and moves down the list when one refuses or runs out."""
 
-    def __init__(self, clients: list[Client]) -> None:
+    def __init__(self, clients: list[Client], light: FreeChain | None = None) -> None:
         self._clients = clients
+        self.light = light  # For small repairs.
         self._resting: dict[str, float] = {}
         self.model = clients[0].model
 
@@ -278,10 +286,9 @@ def connect(only: str = "") -> FreeChain:
         base = env("LLM_BASE_URL") or "https://router.huggingface.co/v1"
         clients.append(_Hosted(env("LLM_MODEL"), base, env("LLM_API_KEY")))
     if env("GEMINI_API_KEY"):
-        base = "https://generativelanguage.googleapis.com/v1beta/openai/"
         options = {"reasoning_effort": "high", "max_tokens": GEMINI_REPLY_TOKENS}
         for model in [env("GEMINI_MODEL")] if env("GEMINI_MODEL") else GEMINI_MODELS:
-            clients.append(_Hosted(model, base, env("GEMINI_API_KEY"), **options))
+            clients.append(_Hosted(model, GEMINI_URL, env("GEMINI_API_KEY"), **options))
     if env("OPENROUTER_API_KEY"):
         base = "https://openrouter.ai/api/v1"
         model = env("OPENROUTER_MODEL") or "z-ai/glm-5.3:free"
@@ -291,4 +298,10 @@ def connect(only: str = "") -> FreeChain:
     clients = [c for c in clients if c.model.startswith(only)]
     if not clients:
         raise NoModel(f"no model whose name starts with {only!r} is set up")
-    return FreeChain(clients)
+    light: list[Client] = []
+    if env("GEMINI_API_KEY") and env("LIGHT_MODEL") != "none":
+        options = {"reasoning_effort": "medium", "max_tokens": MAX_REPLY_TOKENS, "hurry": True}
+        for model in [env("LIGHT_MODEL")] if env("LIGHT_MODEL") else LIGHT_MODELS:
+            light.append(_Hosted(model, GEMINI_URL, env("GEMINI_API_KEY"), **options))
+    light = [c for c in light if c.model.startswith(only)]
+    return FreeChain(clients, FreeChain(light) if light else None)

@@ -12,6 +12,8 @@ from dataclasses import dataclass
 import numpy as np
 from manim import DecimalNumber, Mobject, Text, Typst, VMobject, config
 
+from .room import Key, Room, label_of
+
 SAFE_MARGIN = 0.12
 MIN_FONT_SIZE = 20
 NOTICEABLE_SECONDS = 0.6
@@ -35,6 +37,9 @@ class _Item:
     mob: Mobject
     order: tuple[float, int]  # Manim draws every part by depth, then by when it was added.
     box: tuple[float, float, float, float]  # left, bottom, right, top
+    unit: Mobject  # What has to move together with it.
+    key: Key = ("", "")
+    is_text: bool = False
 
 
 def _visible(mob: VMobject) -> bool:
@@ -79,20 +84,24 @@ def _collect(mobjects: list[Mobject], names: dict[int, str]) -> tuple[list[_Item
     shapes: list[_Item] = []
     counter = 0
 
-    def visit(mob: Mobject, owner: str | None) -> None:
+    def visit(mob: Mobject, owner: str | None, unit: Mobject | None = None) -> None:
         nonlocal counter
         counter += 1
         owner = names.get(id(mob), owner)
+        if unit is None and getattr(mob, "together", False):
+            unit = mob
         if isinstance(mob, _TEXT_TYPES):
             if _text_visible(mob):
                 own = _describe(mob, names)
                 name = own if owner in (None, own) else f"{owner} ({own})"
-                texts.append(_Item(name, mob, (mob.z_index, counter), _box(mob)))
+                first = next(m for m in (unit or mob).get_family() if isinstance(m, _TEXT_TYPES))
+                key = (owner or "", label_of(first))
+                texts.append(_Item(name, mob, (mob.z_index, counter), _box(mob), unit or mob, key, True))
             return
         if isinstance(mob, VMobject) and len(mob.points) and _visible(mob):
-            shapes.append(_Item(owner or type(mob).__name__, mob, (mob.z_index, counter), _box(mob)))
+            shapes.append(_Item(owner or type(mob).__name__, mob, (mob.z_index, counter), _box(mob), unit or mob))
         for child in mob.submobjects:
-            visit(child, owner)
+            visit(child, owner, unit)
 
     for mob in mobjects:
         visit(mob, None)
@@ -106,29 +115,37 @@ def _overlap(a: _Item, b: _Item) -> bool:
     )
 
 
-def _crosses(shape: _Item, text: _Item) -> bool:
-    left, bottom, right, top = text.box
-    left, bottom, right, top = left - _CLEARANCE, bottom - _CLEARANCE, right + _CLEARANCE, top + _CLEARANCE
-    if shape.box[0] > right or shape.box[2] < left or shape.box[1] > top or shape.box[3] < bottom:
-        return False
-    points = outline(shape.mob)
-    x, y = points[:, 0], points[:, 1]
-    return bool(((x > left) & (x < right) & (y > bottom) & (y < top)).any())
+def _crosses(shape: _Item, boxes: np.ndarray) -> np.ndarray:
+    """For each box that text may take, whether the shape's line comes too close."""
+    low, high = boxes[:, :2] - _CLEARANCE, boxes[:, 2:] + _CLEARANCE
+    hit = (shape.box[0] <= high[:, 0]) & (shape.box[2] >= low[:, 0]) & (shape.box[1] <= high[:, 1]) & (shape.box[3] >= low[:, 1])
+    if hit.any():
+        points = outline(shape.mob)[None, :, :2]
+        hit[hit] = ((points > low[hit][:, None]) & (points < high[hit][:, None])).all(axis=2).any(axis=1)
+    return hit
 
 
-def _covers(shape: _Item, text: _Item) -> bool:
-    """True when an opaque shape drawn later sits over the middle of the text."""
-    if shape.order < text.order or shape.mob.get_fill_opacity() < 0.6:
-        return False
-    x, y = (text.box[0] + text.box[2]) / 2, (text.box[1] + text.box[3]) / 2
-    if not (shape.box[0] < x < shape.box[2] and shape.box[1] < y < shape.box[3]):
-        return False
+def _covers(shape: _Item, boxes: np.ndarray, text: _Item) -> np.ndarray:
+    """For each box, whether an opaque shape drawn after the text sits over its middle."""
+    x, y = (boxes[:, 0] + boxes[:, 2]) / 2, (boxes[:, 1] + boxes[:, 3]) / 2
+    hit = (shape.box[0] < x) & (x < shape.box[2]) & (shape.box[1] < y) & (y < shape.box[3])
+    if shape.order < text.order or shape.mob.get_fill_opacity() < 0.6 or not hit.any():
+        return np.zeros(len(boxes), bool)
     path = outline(shape.mob)
     x0, y0 = path[:, 0], path[:, 1]
     x1, y1 = np.roll(x0, -1), np.roll(y0, -1)
-    spans = (y0 > y) != (y1 > y)
-    crossing_x = x0[spans] + (y - y0[spans]) * (x1[spans] - x0[spans]) / (y1[spans] - y0[spans])
-    return bool(np.count_nonzero(crossing_x > x) % 2)
+    for i in np.flatnonzero(hit):
+        spans = (y0 > y[i]) != (y1 > y[i])
+        crossing_x = x0[spans] + (y[i] - y0[spans]) * (x1[spans] - x0[spans]) / (y1[spans] - y0[spans])
+        hit[i] = np.count_nonzero(crossing_x > x[i]) % 2
+    return hit
+
+
+def _in_the_way(shape: _Item, boxes: np.ndarray, text: _Item) -> np.ndarray:
+    """For each box, whether the shape would spoil the text there."""
+    if getattr(text.mob, "backed", False) and shape.order < text.order:
+        return np.zeros(len(boxes), bool)
+    return _covers(shape, boxes, text) | _crosses(shape, boxes)
 
 
 def _font_size(mob: Mobject) -> float | None:
@@ -136,10 +153,15 @@ def _font_size(mob: Mobject) -> float | None:
     return float(size) if size is not None else None
 
 
-def inspect(mobjects: list[Mobject], names: dict[int, str], moving: bool = False) -> list[Fault]:
+def inspect(
+    mobjects: list[Mobject], names: dict[int, str], moving: bool = False, room: Room | None = None
+) -> list[Fault]:
     texts, shapes = _collect(mobjects, names)
     faults: list[Fault] = []
     half_w, half_h = config.frame_width / 2 - SAFE_MARGIN, config.frame_height / 2 - SAFE_MARGIN
+
+    if room:
+        room.look(texts, shapes, (half_w, half_h), None if moving else MIN_FONT_SIZE, _in_the_way)
 
     for item in texts + shapes:
         left, bottom, right, top = item.box
@@ -168,11 +190,12 @@ def inspect(mobjects: list[Mobject], names: dict[int, str], moving: bool = False
             backed = getattr(a.mob, "backed", False)
             if backed and shape.order < a.order:
                 continue
-            if _covers(shape, a):
+            box = np.array([a.box])
+            if _covers(shape, box, a)[0]:
                 faults.append(
                     Fault("text_covered", f"{shape.name} hides {a.name}", (shape.name, a.name))
                 )
-            elif _crosses(shape, a):
+            elif _crosses(shape, box)[0]:
                 faults.append(
                     Fault("line_through_text", f"{shape.name} touches or crosses {a.name}", (shape.name, a.name))
                 )

@@ -93,16 +93,49 @@ _TYPST_NAMES = {
 }  # fmt: skip
 
 
+# LaTeX commands that take braces, and what Typst calls them. None is for plain text.
+_BRACED = {
+    "frac": "frac", "dfrac": "frac", "tfrac": "frac", "sqrt": "sqrt", "vec": "arrow", "hat": "hat",
+    "text": None, "textbf": None, "textit": None, "mathrm": None, "operatorname": None,
+}  # fmt: skip
+_COMMAND = re.compile(rf"\\({'|'.join(_BRACED)})(?=\s*\{{)")
+
+
+def _group(maths: str, at: int) -> int:
+    """Where the braces that open at or after `at` close, or -1."""
+    depth = 0
+    for i in range(at, len(maths)):
+        depth += {"{": 1, "}": -1}.get(maths[i], 0)
+        if depth == 0 and not maths[i].isspace():
+            return i if maths[i] == "}" else -1
+    return -1
+
+
+def _unbrace(maths: str) -> str:
+    """Rewrite commands with braces, such as \\frac{a}{b}, and grouped powers, such as x^{2 n}."""
+    while match := _COMMAND.search(maths):
+        end, inside, new = match.end(), [], _BRACED[match[1]]
+        for _ in range(2 if new == "frac" else 1):
+            close = _group(maths, end)
+            if close < 0:
+                raise ValueError(f"the braces after \\{match[1]} do not match; use Typst, such as frac(a, b)")
+            inside.append(maths[end:close].strip()[1:].strip())
+            end = close + 1
+        typst = f"{new}({', '.join(inside)})" if new else _quote(inside[0])
+        maths = f"{maths[: match.start()]} {typst} {maths[end:]}"
+    return re.sub(r"([_^])\{(?!\{)([^{}]*)\}", r"\1(\2)", maths)
+
+
 def _from_latex(maths: str) -> str:
-    """Accept LaTeX symbol names, such as \\tau. Without this they can end up as stray letters on screen."""
+    """Accept common LaTeX, such as \\tau. Without this it can end up as stray letters on screen."""
 
     def name(match: re.Match) -> str:
         if match[2]:
             raise ValueError(f"\\{match[1]} is LaTeX; use Typst, such as frac(a, b), sqrt(x) or \"some text\"")
         return f" {_TYPST_NAMES.get(match[1], match[1])} "
 
-    pieces = re.split(r'("(?:[^"\\]|\\.)*")', maths)  # Quoted text is left alone.
-    pieces[::2] = [re.sub(r"\\([A-Za-z]+)(\s*\{)?", name, p.translate(_EATEN)) for p in pieces[::2]]
+    pieces = re.split(r'("(?:[^"\\]|\\.)*")', _unbrace(maths.translate(_EATEN)))  # Quoted text is left alone.
+    pieces[::2] = [re.sub(r"\\([A-Za-z]+)(\s*\{)?", name, p) for p in pieces[::2]]
     return "".join(pieces)
 
 
@@ -161,7 +194,9 @@ def backed(text: Typst) -> VGroup:
     """Put a dark plate behind text so that it stays readable on top of lines."""
     plate = BackgroundRectangle(text, color=BACKGROUND, fill_opacity=0.85, buff=0.08)
     text.backed = True
-    return VGroup(plate, text)
+    group = VGroup(plate, text)
+    group.together = True  # When one is moved, so is the other.
+    return group
 
 
 def live_number(
@@ -189,7 +224,9 @@ def readout(
     rise = model[-1].get_bottom()[1] - model[0].get_bottom()[1]
     number.next_to(name, RIGHT, buff=max(0.12, model[-1].get_left()[0] - model[-2].get_right()[0]))
     number.shift((first.get_bottom()[1] + rise - number.get_bottom()[1]) * UP)
-    return VGroup(name, number)
+    group = VGroup(name, number)
+    group.together = True
+    return group
 
 
 def graph(

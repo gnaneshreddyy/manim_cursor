@@ -247,7 +247,7 @@ class Studio:
             raise RuntimeError(final.issues[0].message if final.issues else "the final render failed")
         self._change_clip(
             lesson_id, clip_id, status="ready", note="", title=outcome.spec.title, goal=outcome.spec.goal,
-            video=str(final.video), duration=final.duration, timeline=final.timeline, model=self._client.model,
+            video=str(final.video), duration=final.duration, timeline=final.timeline, model=outcome.model,
         )  # fmt: skip
 
     def _pages(self, state: dict, numbers: list[int]) -> str:

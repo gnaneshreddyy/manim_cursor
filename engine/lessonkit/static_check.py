@@ -31,7 +31,7 @@ ALLOWED_NUMPY = {
 ALLOWED_LINALG = {"det", "inv", "norm", "solve"}
 _BANNED_ATTRIBUTES = {
     "renderer", "camera", "file_writer", "format", "format_map", "spec", "faults", "measured",
-    "timeline", "named", "keyframe_dir", "add_sound", "tofile", "dump", "save_image",
+    "timeline", "named", "keyframe_dir", "room", "add_sound", "tofile", "dump", "save_image",
 }  # fmt: skip
 _IMPORTS = "Use only: from lessonkit import *, import numpy as np, import math"
 

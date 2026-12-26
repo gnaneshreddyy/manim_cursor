@@ -33,7 +33,7 @@ from manim import (
 from manim.animation.animation import prepare_animation
 from PIL import Image
 
-from . import audit
+from . import audit, room
 from .components import INK, words
 from .spec import SceneSpec
 
@@ -62,6 +62,7 @@ class LessonScene(Scene):
     spec: SceneSpec
     keyframe_dir: Path | None = None
     voice: dict[str, dict] = {}  # beat id -> {"file", "seconds"}; empty means a silent video
+    nudges: dict[tuple[str, str], tuple[float, float, float]] = {}  # written by autofix.nudge
 
     def setup(self) -> None:
         self.named: dict[str, Mobject] = {}
@@ -75,6 +76,8 @@ class LessonScene(Scene):
         self._last_sample = 0.0
         self._resting = True
         self._title_shown = False
+        self.room = room.Room()
+        self._arriving: dict[int, str] = {}
 
     # ---- beats -------------------------------------------------------------
 
@@ -144,7 +147,31 @@ class LessonScene(Scene):
     def name(self, name: str, mob: Mobject) -> Mobject:
         """Give an object its spec name without showing it."""
         self.named[name] = mob
+        self._nudge(name, mob)
         return mob
+
+    def shown(self, name: str) -> Mobject:
+        """The object that has this name now: self.play(Indicate(self.shown("total")))."""
+        if name not in self.named:
+            raise LayoutError(f"nothing is named {name!r}; there is {', '.join(self.named) or 'nothing yet'}")
+        return self.named[name]
+
+    def _nudge(self, owner: str, mob: Mobject) -> None:
+        """Move labels as autofix.nudge asked, once each."""
+        if not self.nudges:
+            return
+        for unit, label in room.units(mob, lambda m: isinstance(m, audit._TEXT_TYPES)):
+            if (owner, label) in self.nudges and not getattr(unit, "nudged", False):
+                right, up, size = self.nudges[owner, label]
+                unit.scale(size).shift(right * RIGHT + up * UP)
+                unit.nudged = True  # Copies keep both the mark and the place.
+
+    def add(self, *mobjects: Mobject) -> LessonScene:
+        names = {id(m) for m in self.named.values()}
+        for mob in mobjects:
+            if id(mob) not in names:
+                self._nudge("", mob)
+        return super().add(*mobjects)
 
     def show(self, name: str, mob: Mobject, how: str = "auto", run_time: float = 1.0) -> Mobject:
         """Name `mob` and animate it in. `how` is "auto", "write", "draw" or "fade"."""
@@ -183,7 +210,10 @@ class LessonScene(Scene):
     def swap(self, name: str, new: Mobject, run_time: float = 1.0) -> Mobject:
         """Morph the named object into `new`, which keeps the name. Position `new` first."""
         old = self.named[name]
+        self._nudge(name, new)
+        self._arriving = {id(new): name}  # It has the name from the moment it takes over.
         self.play(ReplacementTransform(old, new), run_time=run_time)
+        self._arriving = {}
         self._side = [new if m is old else m for m in self._side]
         self.named[name] = new
         return new
@@ -291,8 +321,8 @@ class LessonScene(Scene):
                 self._report(fault, "during an animation")
 
     def _inspect(self, moving: bool = False) -> list[audit.Fault]:
-        names = {id(m): n for n, m in self.named.items()}
-        return audit.inspect(self.mobjects, names, moving) + self._broken_laws()
+        names = {id(m): n for n, m in self.named.items()} | self._arriving
+        return audit.inspect(self.mobjects, names, moving, self.room) + self._broken_laws()
 
     def _report(self, fault: audit.Fault, when: str) -> None:
         self.faults.setdefault(fault, {"beat": self._beat, "time": round(self.time, 2), "when": when})
